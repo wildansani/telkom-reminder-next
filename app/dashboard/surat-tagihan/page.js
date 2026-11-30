@@ -2,14 +2,13 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
 
 export default function SuratTagihanPage() {
   const [user, setUser] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   
-  // State Data Surat (Header)
+  // State Data Surat
   const [nomorSurat, setNomorSurat] = useState('C.Tel./CBN/YN.000/ T2W-0H000000/2025');
   const [tanggalSurat, setTanggalSurat] = useState(new Date().toISOString().slice(0, 10));
   const [namaPelanggan, setNamaPelanggan] = useState('');
@@ -23,13 +22,14 @@ export default function SuratTagihanPage() {
     { bulan: 'Oktober 2025', jumlah: '777000', keterangan: 'Pemakaian bulan Juli 2025' },
   ]);
   
-  // State Surat (Footer)
+  // State Footer & Tanda Tangan
   const [batasWaktu, setBatasWaktu] = useState(new Date().toISOString().slice(0, 10));
   const [namaPic, setNamaPic] = useState('Shokikh');
   const [noPic, setNoPic] = useState('085137634949');
   const [namaGm, setNamaGm] = useState('Nugroho Setio Budi');
   const [jabatanGm, setJabatanGm] = useState('GM Witel Priangan Timur');
-  
+  const [ttdImage, setTtdImage] = useState('');
+
   const router = useRouter();
 
   useEffect(() => {
@@ -63,7 +63,6 @@ export default function SuratTagihanPage() {
       setNomorLayanan(found.nomor_layanan || '');
       setAlamat(found.alamat || '');
       
-      // Jika ada nominal, isi baris pertama secara otomatis
       if (found.nominal) {
         setTagihanList([
           { 
@@ -92,6 +91,17 @@ export default function SuratTagihanPage() {
     setTagihanList(newList);
   };
 
+  // Handle Upload Tanda Tangan (Konversi ke Base64)
+  const handleUploadTtd = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      setTtdImage(evt.target.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const totalTagihan = tagihanList.reduce((acc, curr) => acc + (parseInt(String(curr.jumlah).replace(/\D/g, ''), 10) || 0), 0);
 
   const formatRupiah = (val) => {
@@ -113,7 +123,7 @@ export default function SuratTagihanPage() {
         <div className="max-w-5xl mx-auto p-4 flex justify-between items-center">
           <div>
             <h1 className="text-xl font-black tracking-wide">AUTO SURAT TAGIHAN</h1>
-            <p className="text-xs text-red-100">Format Resmi Telkom (Penyesuaian)</p>
+            <p className="text-xs text-red-100">Format Resmi Telkom</p>
           </div>
           <Link href="/dashboard" className="text-xs bg-white text-[#E4002B] font-bold px-3 py-1.5 rounded hover:bg-gray-100 transition shadow">
             🔙 Menu Utama
@@ -206,7 +216,7 @@ export default function SuratTagihanPage() {
               <input type="date" value={batasWaktu} onChange={(e) => setBatasWaktu(e.target.value)} className="w-full border rounded-lg p-2 text-xs focus:ring-2 focus:ring-[#E4002B] outline-none" />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Nama PIC (Bawah)</label>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Nama PIC</label>
               <input type="text" value={namaPic} onChange={(e) => setNamaPic(e.target.value)} className="w-full border rounded-lg p-2 text-xs focus:ring-2 focus:ring-[#E4002B] outline-none" />
             </div>
             <div>
@@ -221,17 +231,21 @@ export default function SuratTagihanPage() {
               <label className="block text-xs font-semibold text-gray-600 mb-1">Jabatan Penandatangan</label>
               <input type="text" value={jabatanGm} onChange={(e) => setJabatanGm(e.target.value)} className="w-full border rounded-lg p-2 text-xs focus:ring-2 focus:ring-[#E4002B] outline-none" />
             </div>
+            <div>
+              <label className="block text-xs font-bold text-emerald-700 mb-1">Upload Tanda Tangan (Opsional)</label>
+              <input type="file" accept="image/*" onChange={handleUploadTtd} className="w-full border rounded-lg p-1.5 text-xs bg-emerald-50 text-emerald-900 cursor-pointer" />
+              {ttdImage && <span className="text-[10px] text-emerald-600 font-bold mt-1 block">✓ Tanda tangan siap dicetak</span>}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* AREA HASIL PRINT (MIRIP FOTO) */}
+      {/* AREA HASIL PRINT */}
       <div className="max-w-[210mm] mx-auto bg-white p-[20mm] shadow-lg border print:shadow-none print:border-none print:p-0 print:m-0 mt-6 text-black">
         
-        {/* Kop Surat (Logo Kanan) */}
+        {/* Kop Surat */}
         <div className="flex justify-end mb-6">
           <div className="text-right">
-            {/* Pastikan file logo ada di public/logo-telkom.png atau .jpg */}
             <img src="/logo-telkom.png" alt="Telkom Indonesia" className="h-16 ml-auto object-contain" onError={(e) => { e.target.style.display = 'none'; }} />
             <p className="text-[10px] italic mt-1 font-serif text-gray-700">the world in your hand</p>
           </div>
@@ -301,9 +315,9 @@ export default function SuratTagihanPage() {
               <p>Untuk informasi lebih lanjut dapat menghubungi pic : {namaPic} ({noPic}),</p>
               <p>Serta pembayaran lebih mudah dengan melakukan scan QR-Code disamping</p>
             </div>
-            {/* Dummy QR Code untuk preview (bisa diganti gambar QR asli) */}
-            <div className="border border-gray-400 p-1 bg-white">
-               <img src="https://api.qrserver.com/v1/create-qr-code/?size=80x80&data=TelkomPayment" alt="QR" className="w-16 h-16" />
+            {/* QR Code disesuaikan dengan kotak hitam putih persis di foto */}
+            <div className="border-none bg-white">
+               <img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=TelkomPayment" alt="QR Code" className="w-20 h-20 mix-blend-multiply grayscale contrast-200" />
             </div>
           </div>
 
@@ -320,9 +334,12 @@ export default function SuratTagihanPage() {
         <div className="mt-8 flex justify-start">
           <div className="text-left font-serif text-[13px]">
             <p className="font-bold">Hormat Kami,</p>
-            <div className="h-16 flex items-end">
-              {/* Placeholder Tanda Tangan (Bisa diganti gambar ttd asli nantinya) */}
-              <span className="font-['Brush_Script_MT',cursive] text-2xl text-gray-800 opacity-80 -mb-2">Nugroho</span>
+            <div className="h-16 flex items-center">
+              {ttdImage ? (
+                <img src={ttdImage} alt="Tanda Tangan" className="h-16 object-contain mix-blend-multiply" />
+              ) : (
+                <span className="font-['Brush_Script_MT',cursive] text-2xl text-gray-800 opacity-80">Nugroho</span>
+              )}
             </div>
             <p className="font-bold underline mt-2">{namaGm}</p>
             <p>{jabatanGm}</p>
