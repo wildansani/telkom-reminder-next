@@ -10,7 +10,7 @@ export default function ReminderPage() {
   const [productInput, setProductInput] = useState('');
   const [daysInput, setDaysInput] = useState('');
   const [picInput, setPicInput] = useState('');
-  
+
   // State Tab, Filter & Search
   const [activeTab, setActiveTab] = useState('ACTIVE'); // 'ACTIVE' atau 'COMPLETED'
   const [searchTerm, setSearchTerm] = useState('');
@@ -312,10 +312,10 @@ export default function ReminderPage() {
 
   const filteredOffers = sourceOffers.filter((o) => {
     const picLabel = o.pic_am || user.nama_lengkap;
-    const matchesSearch = o.nama_klien.toLowerCase().includes(searchTerm.toLowerCase()) || 
+    const matchesSearch = o.nama_klien.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           o.layanan.toLowerCase().includes(searchTerm.toLowerCase()) ||
                           picLabel.toLowerCase().includes(searchTerm.toLowerCase());
-    
+
     if (activeTab === 'ACTIVE') {
       let status = 'MONITORING';
       if (o.aging_hari >= 21) status = 'URGENT';
@@ -408,7 +408,7 @@ export default function ReminderPage() {
           <div className="bg-white rounded-xl shadow p-5 space-y-4">
             <div className="flex justify-between items-center border-b pb-3">
               <h3 className="font-bold text-gray-800 text-sm">➕ Input Penawaran Baru</h3>
-              
+
               <label className="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow transition">
                 📥 Bulk Import (Excel/CSV)
                 <input type="file" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} className="hidden" />
@@ -579,7 +579,7 @@ export default function ReminderPage() {
                 ✅ Daftar Penawaran Selesai / Beres ({completedOffers.length})
               </button>
             </div>
-            
+
             <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
               <button
                 onClick={exportToExcel}
@@ -803,4 +803,3 @@ export default function ReminderPage() {
     </div>
   );
 }
-
