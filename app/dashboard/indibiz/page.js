@@ -15,11 +15,11 @@ export default function IndibizBillingPage() {
 
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [greeting, setGreeting] = useState(autoGreeting);
-  const [genNomorLayanan, setGenNomorLayanan] = useState('131236110447');
-  const [genNamaPelanggan, setGenNamaPelanggan] = useState('MTSN 1 CIREBON');
+  const [genNomorLayanan, setGenNomorLayanan] = useState('');
+  const [genNamaPelanggan, setGenNamaPelanggan] = useState('');
   const [genNoWa, setGenNoWa] = useState('');
   const [genPeriode, setGenPeriode] = useState(defaultPeriode);
-  const [genNominal, setGenNominal] = useState('909090');
+  const [genNominal, setGenNominal] = useState('0');
   const [editableMessage, setEditableMessage] = useState('');
 
   // State Form Manual
@@ -89,23 +89,90 @@ Billing Telkom Priangan Timur`;
       setGenNomorLayanan(found.nomor_layanan);
       setGenNamaPelanggan(found.nama_pelanggan);
       setGenNoWa(found.no_wa || '');
-      if (found.nominal) setGenNominal(String(found.nominal));
+      setGenNominal(String(found.nominal || 0));
     }
   };
 
+  // SIMPAN PERUBAHAN NOMINAL KE DATABASE
+  const handleSaveNominal = async () => {
+    if (!selectedCustomerId) return alert('Pilih pelanggan terlebih dahulu!');
+    setIsLoading(true);
+    
+    const found = customers.find((c) => String(c.id) === String(selectedCustomerId));
+    try {
+      await fetch('/api/indibiz', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: found.id,
+          nomorLayanan: genNomorLayanan,
+          namaPelanggan: genNamaPelanggan,
+          noWa: genNoWa,
+          nominal: parseInt(String(genNominal).replace(/\D/g, ''), 10) || 0,
+          statusChat: found.status_chat || 'BELUM_CHAT'
+        }),
+      });
+      alert('✅ Nominal tagihan berhasil diperbarui!');
+      fetchCustomers(user.id);
+    } catch (err) {
+      alert('❌ Gagal menyimpan: ' + err.message);
+    }
+    setIsLoading(false);
+  };
+
+  // KIRIM WA & TANDAI SUDAH CHAT
   const handleOpenWhatsApp = async () => {
-    const cleanPhone = String(genNoWa).replace(/\D/g, '');
-    let waPhone = cleanPhone;
-    if (waPhone.startsWith('0')) {
-      waPhone = '62' + waPhone.slice(1);
+    if (!selectedCustomerId) return alert('Pilih pelanggan terlebih dahulu!');
+    
+    const found = customers.find((c) => String(c.id) === String(selectedCustomerId));
+    
+    // 1. Update status ke SUDAH_CHAT dan simpan nominal
+    try {
+      await fetch('/api/indibiz', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: found.id,
+          nomorLayanan: genNomorLayanan,
+          namaPelanggan: genNamaPelanggan,
+          noWa: genNoWa,
+          nominal: parseInt(String(genNominal).replace(/\D/g, ''), 10) || 0,
+          statusChat: 'SUDAH_CHAT'
+        }),
+      });
+      fetchCustomers(user.id);
+    } catch (err) {
+      console.error(err);
     }
 
-    const encodedText = encodeURIComponent(editableMessage);
-    const waUrl = waPhone
-      ? `https://wa.me/${waPhone}?text=${encodedText}`
-      : `https://wa.me/?text=${encodedText}`;
+    // 2. Buka WhatsApp
+    let waPhone = String(genNoWa).split(/[;, ]/)[0].replace(/\D/g, '');
+    if (waPhone.startsWith('0')) waPhone = '62' + waPhone.slice(1);
 
+    const encodedText = encodeURIComponent(editableMessage);
+    const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
     window.open(waUrl, '_blank');
+  };
+
+  // UBAH STATUS MANUAL DI TABEL (misal: tandai LUNAS)
+  const handleStatusChange = async (cust, newStatus) => {
+    try {
+      await fetch('/api/indibiz', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: cust.id,
+          nomorLayanan: cust.nomor_layanan,
+          namaPelanggan: cust.nama_pelanggan,
+          noWa: cust.no_wa || '',
+          nominal: cust.nominal || 0,
+          statusChat: newStatus,
+        }),
+      });
+      fetchCustomers(user.id);
+    } catch (err) {
+      console.error(err);
+    }
   };
 
   const handleAddManual = async (e) => {
@@ -201,7 +268,7 @@ Billing Telkom Priangan Timur`;
   if (!user) return null;
 
   return (
-    <div className="bg-gradient-to-br from-rose-50 via-red-50/60 to-slate-200 min-h-screen pb-10">
+    <div className="bg-gradient-to-br from-rose-50 via-red-50/60 to-slate-200 min-h-screen pb-10 font-sans">
       <header className="bg-gradient-to-r from-[#E4002B] via-[#B80022] to-slate-900 text-white shadow-md">
         <div className="max-w-6xl mx-auto p-4 flex justify-between items-center">
           <div>
@@ -225,14 +292,14 @@ Billing Telkom Priangan Timur`;
           <div className="bg-white rounded-xl shadow p-5 space-y-4">
             <div className="border-b pb-3">
               <h3 className="font-bold text-gray-800 text-sm">⚡ Generator Chat Pengingat</h3>
-              <p className="text-[11px] text-gray-500 mt-0.5">Pilih pelanggan dari master data, cek nominal tagihan, lalu kirim.</p>
+              <p className="text-[11px] text-gray-500 mt-0.5">Pilih pelanggan, isi nominal tagihan, lalu simpan atau kirim.</p>
             </div>
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-bold text-[#E4002B] mb-1">1. Pilih Pelanggan</label>
                 <input
                   type="text"
-                  placeholder="Ketik untuk mencari..."
+                  placeholder="Ketik nama / nomor layanan untuk mencari..."
                   value={dropdownSearch}
                   onChange={(e) => setDropdownSearch(e.target.value)}
                   className="w-full border rounded-lg p-2 text-xs mb-2 outline-none focus:ring-2 focus:ring-[#E4002B]"
@@ -251,7 +318,7 @@ Billing Telkom Priangan Timur`;
                     .slice(0, 100)
                     .map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.nama_pelanggan} ({c.nomor_layanan})
+                        {c.nama_pelanggan} ({c.nomor_layanan}) {c.status_chat === 'SUDAH_CHAT' ? '✅' : ''}
                       </option>
                     ))}
                 </select>
@@ -287,10 +354,22 @@ Billing Telkom Priangan Timur`;
                   <input type="text" value={genNamaPelanggan} onChange={(e) => setGenNamaPelanggan(e.target.value)} className="w-full border rounded-lg p-2 text-xs font-bold outline-none" />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-emerald-700 mb-1">Nominal</label>
+                  <label className="block text-xs font-bold text-emerald-700 mb-1">Nominal Tagihan (Rp)</label>
                   <input type="number" value={genNominal} onChange={(e) => setGenNominal(e.target.value)} className="w-full border-2 border-emerald-300 bg-emerald-50/40 rounded-lg p-2 text-xs font-extrabold text-emerald-900 outline-none" />
                 </div>
               </div>
+              
+              {/* TOMBOL SIMPAN PERUBAHAN */}
+              {selectedCustomerId && (
+                <button
+                  type="button"
+                  onClick={handleSaveNominal}
+                  disabled={isLoading}
+                  className="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 rounded-lg text-xs transition shadow disabled:opacity-50"
+                >
+                  💾 Simpan Perubahan Nominal ke Database
+                </button>
+              )}
             </div>
           </div>
 
@@ -315,8 +394,10 @@ Billing Telkom Priangan Timur`;
                 className="w-full bg-gray-800 text-white p-3 rounded-lg text-xs font-sans outline-none"
               />
             </div>
-            <button onClick={handleOpenWhatsApp} className="w-full mt-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-xs">
-              📲 Kirim ke WhatsApp
+            
+            {/* TOMBOL KIRIM WA & TANDAI SUDAH CHAT */}
+            <button onClick={handleOpenWhatsApp} className="w-full mt-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-xs shadow transition">
+              📲 Kirim ke WhatsApp & Tandai Sudah Chat
             </button>
           </div>
         </div>
@@ -326,22 +407,22 @@ Billing Telkom Priangan Timur`;
           <div className="flex flex-col md:flex-row justify-between border-b pb-3 gap-2">
             <h3 className="font-bold text-gray-800 text-sm">🗂️ Master Data & Upload</h3>
             <div className="flex gap-2">
-              <label className="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+              <label className="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow transition">
                 📥 Import Excel
                 <input type="file" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} className="hidden" />
               </label>
-              <button onClick={handleClearAll} className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+              <button onClick={handleClearAll} className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow transition">
                 🗑️ Hapus Semua
               </button>
             </div>
           </div>
 
           <form onSubmit={handleAddManual} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 bg-gray-50 p-3 rounded-xl border">
-            <input type="text" placeholder="Nomor Layanan" value={newNomor} onChange={(e) => setNewNomor(e.target.value)} required className="border rounded-lg p-2 text-xs outline-none" />
-            <input type="text" placeholder="Nama Pelanggan" value={newNama} onChange={(e) => setNewNama(e.target.value)} required className="border rounded-lg p-2 text-xs outline-none" />
-            <input type="text" placeholder="No WA" value={newWa} onChange={(e) => setNewWa(e.target.value)} className="border rounded-lg p-2 text-xs outline-none" />
-            <input type="number" placeholder="Nominal" value={newNominal} onChange={(e) => setNewNominal(e.target.value)} className="border rounded-lg p-2 text-xs outline-none" />
-            <button type="submit" disabled={isLoading} className="bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg p-2 text-xs disabled:opacity-50">
+            <input type="text" placeholder="Nomor Layanan" value={newNomor} onChange={(e) => setNewNomor(e.target.value)} required className="border rounded-lg p-2 text-xs outline-none focus:ring-2 focus:ring-[#E4002B]" />
+            <input type="text" placeholder="Nama Pelanggan" value={newNama} onChange={(e) => setNewNama(e.target.value)} required className="border rounded-lg p-2 text-xs outline-none focus:ring-2 focus:ring-[#E4002B]" />
+            <input type="text" placeholder="No WA" value={newWa} onChange={(e) => setNewWa(e.target.value)} className="border rounded-lg p-2 text-xs outline-none focus:ring-2 focus:ring-[#E4002B]" />
+            <input type="number" placeholder="Nominal" value={newNominal} onChange={(e) => setNewNominal(e.target.value)} className="border rounded-lg p-2 text-xs outline-none focus:ring-2 focus:ring-[#E4002B]" />
+            <button type="submit" disabled={isLoading} className="bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg p-2 text-xs disabled:opacity-50 shadow transition">
               {isLoading ? 'Menyimpan...' : '+ Tambah Pelanggan'}
             </button>
           </form>
@@ -354,13 +435,14 @@ Billing Telkom Priangan Timur`;
                   <th className="p-3">Nomor Layanan</th>
                   <th className="p-3">Nama Pelanggan</th>
                   <th className="p-3">No. WA</th>
-                  <th className="p-3">Nominal</th>
+                  <th className="p-3">Nominal Tagihan</th>
+                  <th className="p-3">Status Chat</th>
                   <th className="p-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {customers.length === 0 ? (
-                  <tr><td colSpan="6" className="text-center p-4 text-gray-500">Belum ada data. Upload Excel atau tambah manual.</td></tr>
+                  <tr><td colSpan="7" className="text-center p-4 text-gray-500">Belum ada data. Upload Excel atau tambah manual.</td></tr>
                 ) : (
                   customers.map((row, idx) => (
                     <tr key={idx} className="border-b hover:bg-gray-50">
@@ -368,7 +450,24 @@ Billing Telkom Priangan Timur`;
                       <td className="p-3 font-mono font-bold text-slate-700">{row.nomor_layanan}</td>
                       <td className="p-3 font-bold text-gray-800">{row.nama_pelanggan}</td>
                       <td className="p-3 font-mono text-gray-600">{row.no_wa || '-'}</td>
-                      <td className="p-3 font-bold text-emerald-700">{formatRupiah(row.nominal)}</td>
+                      <td className="p-3 font-bold text-[#E4002B]">{formatRupiah(row.nominal)}</td>
+                      <td className="p-3">
+                        <select
+                          value={row.status_chat || 'BELUM_CHAT'}
+                          onChange={(e) => handleStatusChange(row, e.target.value)}
+                          className={`p-1.5 rounded-lg font-bold text-[11px] border outline-none ${
+                            row.status_chat === 'LUNAS'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : row.status_chat === 'SUDAH_CHAT'
+                              ? 'bg-amber-100 text-amber-800 border-amber-300'
+                              : 'bg-red-50 text-[#E4002B] border-red-200'
+                          }`}
+                        >
+                          <option value="BELUM_CHAT">⏳ Belum Di-Chat</option>
+                          <option value="SUDAH_CHAT">💬 Sudah Di-Chat</option>
+                          <option value="LUNAS">✅ Lunas</option>
+                        </select>
+                      </td>
                       <td className="p-3 text-center">
                         <button
                           onClick={() => {
