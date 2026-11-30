@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -9,12 +9,10 @@ export default function IndibizBillingPage() {
   const [user, setUser] = useState(null);
   const [customers, setCustomers] = useState([]);
 
-  // Default Periode Bulan & Tahun Berjalan
   const defaultPeriode = new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
   const currentHour = new Date().getHours();
   const autoGreeting = currentHour < 11 ? 'Selamat Pagi' : currentHour < 15 ? 'Selamat Siang' : currentHour < 18 ? 'Selamat Sore' : 'Selamat Malam';
 
-  // State Generator Chat Cepat
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [greeting, setGreeting] = useState(autoGreeting);
   const [genNomorLayanan, setGenNomorLayanan] = useState('131236110447');
@@ -24,13 +22,11 @@ export default function IndibizBillingPage() {
   const [genNominal, setGenNominal] = useState('909090');
   const [editableMessage, setEditableMessage] = useState('');
 
-  // State Tambah Master Pelanggan
   const [newNomor, setNewNomor] = useState('');
   const [newNama, setNewNama] = useState('');
   const [newWa, setNewWa] = useState('');
   const [newNominal, setNewNominal] = useState('');
 
-  // State Search & Filter Tabel
   const [searchTerm, setSearchTerm] = useState('');
   const [dropdownSearch, setDropdownSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -53,21 +49,25 @@ export default function IndibizBillingPage() {
   }, []);
 
   const fetchCustomers = async (userId) => {
-    const res = await fetch(`/api/indibiz?userId=${userId}`);
-    const result = await res.json();
-    if (res.ok) {
-      setCustomers(result.data || []);
+    try {
+      const res = await fetch(`/api/indibiz?userId=${userId}&mode=table&limit=10000`);
+      const result = await res.json();
+      if (res.ok) {
+        setCustomers(result.data || []);
+      } else {
+        alert('❌ Gagal memuat data dari server: ' + (result.message || 'Error'));
+      }
+    } catch (err) {
+      console.error('Gagal mengambil data pelanggan:', err);
     }
   };
 
-  // Format angka ke Rupiah (contoh: 909090 -> Rp 909.090)
   const formatRupiah = (angka) => {
     const num = parseInt(String(angka).replace(/\D/g, ''), 10);
     if (isNaN(num)) return 'Rp 0';
     return 'Rp ' + num.toLocaleString('id-ID');
   };
 
-  // Update otomatis isi template chat saat pelanggan/nominal/periode/sapaan berubah
   useEffect(() => {
     const formattedTotal = formatRupiah(genNominal);
     const msg = `${greeting} ${genNamaPelanggan}
@@ -85,7 +85,6 @@ Billing Telkom Priangan Timur`;
     setEditableMessage(msg);
   }, [greeting, genNomorLayanan, genNamaPelanggan, genPeriode, genNominal]);
 
-  // Saat memilih pelanggan dari dropdown
   const handleSelectCustomer = (custId) => {
     setSelectedCustomerId(custId);
     const found = customers.find((c) => String(c.id) === String(custId));
@@ -98,7 +97,6 @@ Billing Telkom Priangan Timur`;
     }
   };
 
-  // Simpan revisi nominal/periode/status ke database saat kirim/simpan
   const handleSaveAndSyncCustomer = async (newStatus = 'SUDAH_CHAT') => {
     if (!selectedCustomerId) return;
     const found = customers.find((c) => String(c.id) === String(selectedCustomerId));
@@ -143,25 +141,34 @@ Billing Telkom Priangan Timur`;
     e.preventDefault();
     if (!newNomor || !newNama) return;
 
-    const res = await fetch('/api/indibiz', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: user.id,
-        nomorLayanan: newNomor,
-        namaPelanggan: newNama,
-        noWa: newWa,
-        periode: defaultPeriode,
-        nominal: parseInt(String(newNominal).replace(/\D/g, ''), 10) || 0,
-      }),
-    });
+    try {
+      const res = await fetch('/api/indibiz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          nomorLayanan: newNomor,
+          namaPelanggan: newNama,
+          noWa: newWa,
+          periode: defaultPeriode,
+          nominal: parseInt(String(newNominal).replace(/\D/g, ''), 10) || 0,
+        }),
+      });
 
-    if (res.ok) {
-      setNewNomor('');
-      setNewNama('');
-      setNewWa('');
-      setNewNominal('');
-      fetchCustomers(user.id);
+      const data = await res.json();
+
+      if (res.ok) {
+        setNewNomor('');
+        setNewNama('');
+        setNewWa('');
+        setNewNominal('');
+        fetchCustomers(user.id);
+        alert('✅ Data berhasil disimpan!');
+      } else {
+        alert('❌ Gagal menyimpan: ' + (data.message || data.error || 'Error tidak diketahui'));
+      }
+    } catch (err) {
+      alert('❌ Gagal terhubung ke server: ' + err.message);
     }
   };
 
@@ -171,32 +178,36 @@ Billing Telkom Priangan Timur`;
 
     const reader = new FileReader();
     reader.onload = async (evt) => {
-      const bstr = evt.target.result;
-      const wb = window.XLSX.read(bstr, { type: 'binary' });
-      const itemsToSync = parseTelkomWorkbook(window.XLSX, wb, user.nama_lengkap, defaultPeriode);
+      try {
+        const bstr = evt.target.result;
+        const wb = window.XLSX.read(bstr, { type: 'binary' });
+        const itemsToSync = parseTelkomWorkbook(window.XLSX, wb, user.nama_lengkap, defaultPeriode);
 
-      if (itemsToSync.length === 0) {
-        alert('?? Tidak ada data SND / pelanggan yang ditemukan.');
-        e.target.value = '';
-        return;
-      }
+        if (itemsToSync.length === 0) {
+          alert('⚠️ Parser tidak menemukan data. Pastikan format kolom benar.');
+          e.target.value = '';
+          return;
+        }
 
-      const res = await fetch('/api/indibiz', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, items: itemsToSync, upsert: true }),
-      });
+        alert(`Membaca ${itemsToSync.length} data. Memulai upload...`);
 
-      if (res.ok) {
-        alert(`?? Berhasil mengimpor & menyinkronkan ${itemsToSync.length} data SND ke seluruh modul!`);
+        await uploadItemsInChunks({
+          userId: user.id,
+          items: itemsToSync,
+          upsert: true,
+          chunkSize: 200,
+        });
+
+        alert(`🚀 Berhasil mengimpor ${itemsToSync.length} data!`);
         fetchCustomers(user.id);
-      } else {
-        alert('? Gagal mengimpor data ke database.');
+      } catch (err) {
+        alert('❌ Gagal dari server: ' + err.message);
       }
       e.target.value = '';
     };
     reader.readAsBinaryString(file);
   };
+
   const handleStatusChange = async (cust, newStatus) => {
     const res = await fetch('/api/indibiz', {
       method: 'PUT',
@@ -215,17 +226,17 @@ Billing Telkom Priangan Timur`;
   };
 
   const handleClearAll = async () => {
-    if (!confirm('?? Yakin ingin mengosongkan SEMUA data pelanggan Indibiz agar bisa import ulang dari awal?')) return;
+    if (!confirm('⚠️ Yakin ingin mengosongkan SEMUA data?')) return;
     const res = await fetch(`/api/indibiz?clearAllUserId=${user.id}`, { method: 'DELETE' });
     if (res.ok) {
       setSelectedCustomerId('');
       fetchCustomers(user.id);
-      alert('?? Semua data berhasil dikosongkan! Silakan import ulang file Excel kamu.');
+      alert('🧹 Semua data berhasil dikosongkan!');
     }
   };
 
   const handleDeleteCustomer = async (id) => {
-    if (!confirm('Hapus data pelanggan ini dari daftar?')) return;
+    if (!confirm('Hapus data pelanggan ini?')) return;
     const res = await fetch(`/api/indibiz?id=${id}`, { method: 'DELETE' });
     if (res.ok) fetchCustomers(user.id);
   };
@@ -234,8 +245,8 @@ Billing Telkom Priangan Timur`;
 
   const filteredCustomers = customers.filter((c) => {
     const matchesSearch =
-      c.nama_pelanggan.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.nomor_layanan.toLowerCase().includes(searchTerm.toLowerCase());
+      (c.nama_pelanggan || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (c.nomor_layanan || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesStatus = statusFilter === 'ALL' || (c.status_chat || 'BELUM_CHAT') === statusFilter;
     return matchesSearch && matchesStatus;
   });
@@ -250,7 +261,7 @@ Billing Telkom Priangan Timur`;
           </div>
           <div className="flex items-center gap-3">
             <Link href="/dashboard" className="text-xs bg-white text-[#E4002B] font-bold px-3 py-1.5 rounded hover:bg-gray-100 transition shadow">
-              ?? Menu Utama
+              🔙 Menu Utama
             </Link>
             <span className="text-xs bg-black/30 px-3 py-1 rounded-full font-bold hidden sm:inline">
               {user.nama_lengkap}
@@ -260,44 +271,45 @@ Billing Telkom Priangan Timur`;
       </header>
 
       <div className="max-w-6xl mx-auto p-4 space-y-6 mt-2">
-        {/* Bagian 1: Generator Chat Otomatis & Live Preview */}
+        {/* Generator Chat */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Panel Kiri: Pilih Pelanggan & Revisi Nominal */}
           <div className="bg-white rounded-xl shadow p-5 space-y-4">
             <div className="border-b pb-3">
-              <h3 className="font-bold text-gray-800 text-sm">? Generator Chat Pengingat Pelanggan</h3>
-              <p className="text-[11px] text-gray-500 mt-0.5">
-                Pilih pelanggan dari master data, cek nominal tagihan, lalu langsung kirim atau copy.
-              </p>
+              <h3 className="font-bold text-gray-800 text-sm">⚡ Generator Chat Pengingat</h3>
             </div>
-
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-[#E4002B] mb-1">
-                  1. Pilih Pelanggan (Otomatis Isi Nomor Layanan & Nama)
-                </label>
+                <label className="block text-xs font-bold text-[#E4002B] mb-1">1. Pilih Pelanggan</label>
+                <input
+                  type="text"
+                  placeholder="Ketik untuk mencari..."
+                  value={dropdownSearch}
+                  onChange={(e) => setDropdownSearch(e.target.value)}
+                  className="w-full border rounded-lg p-2 text-xs mb-2 outline-none focus:ring-2 focus:ring-[#E4002B]"
+                />
                 <select
                   value={selectedCustomerId}
                   onChange={(e) => handleSelectCustomer(e.target.value)}
                   className="w-full border-2 border-red-200 bg-red-50/40 rounded-lg p-2.5 text-xs font-bold text-gray-800 focus:border-[#E4002B] outline-none"
                 >
-                  <option value="">-- Pilih Pelanggan ({customers.length} Tersimpan) atau Isi Manual --</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nama_pelanggan} ({c.nomor_layanan}) {c.status_chat === 'SUDAH_CHAT' ? '?' : ''}
-                    </option>
-                  ))}
+                  <option value="">-- Pilih Pelanggan ({customers.length} Tersimpan) --</option>
+                  {customers
+                    .filter(c => 
+                      (c.nama_pelanggan || '').toLowerCase().includes(dropdownSearch.toLowerCase()) ||
+                      (c.nomor_layanan || '').includes(dropdownSearch)
+                    )
+                    .slice(0, 100)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nama_pelanggan} ({c.nomor_layanan})
+                      </option>
+                    ))}
                 </select>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Waktu Sapaan</label>
-                  <select
-                    value={greeting}
-                    onChange={(e) => setGreeting(e.target.value)}
-                    className="w-full border rounded-lg p-2 text-xs bg-white focus:ring-2 focus:ring-[#E4002B] outline-none"
-                  >
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Sapaan</label>
+                  <select value={greeting} onChange={(e) => setGreeting(e.target.value)} className="w-full border rounded-lg p-2 text-xs bg-white outline-none">
                     <option value="Selamat Pagi">Selamat Pagi</option>
                     <option value="Selamat Siang">Selamat Siang</option>
                     <option value="Selamat Sore">Selamat Sore</option>
@@ -305,307 +317,141 @@ Billing Telkom Priangan Timur`;
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Periode Tagihan</label>
-                  <input
-                    type="text"
-                    value={genPeriode}
-                    onChange={(e) => setGenPeriode(e.target.value)}
-                    placeholder="Contoh: November 2026"
-                    className="w-full border rounded-lg p-2 text-xs focus:ring-2 focus:ring-[#E4002B] outline-none"
-                  />
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Periode</label>
+                  <input type="text" value={genPeriode} onChange={(e) => setGenPeriode(e.target.value)} className="w-full border rounded-lg p-2 text-xs outline-none" />
                 </div>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Nomor Layanan (ND)</label>
-                  <input
-                    type="text"
-                    value={genNomorLayanan}
-                    onChange={(e) => setGenNomorLayanan(e.target.value)}
-                    className="w-full border rounded-lg p-2 text-xs font-mono focus:ring-2 focus:ring-[#E4002B] outline-none"
-                  />
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Nomor Layanan</label>
+                  <input type="text" value={genNomorLayanan} onChange={(e) => setGenNomorLayanan(e.target.value)} className="w-full border rounded-lg p-2 text-xs font-mono outline-none" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">No. WhatsApp (Opsional)</label>
-                  <input
-                    type="text"
-                    placeholder="0812xxxx"
-                    value={genNoWa}
-                    onChange={(e) => setGenNoWa(e.target.value)}
-                    className="w-full border rounded-lg p-2 text-xs font-mono focus:ring-2 focus:ring-[#E4002B] outline-none"
-                  />
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">No. WA</label>
+                  <input type="text" value={genNoWa} onChange={(e) => setGenNoWa(e.target.value)} className="w-full border rounded-lg p-2 text-xs font-mono outline-none" />
                 </div>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Nama Pelanggan</label>
-                  <input
-                    type="text"
-                    value={genNamaPelanggan}
-                    onChange={(e) => setGenNamaPelanggan(e.target.value)}
-                    className="w-full border rounded-lg p-2 text-xs font-bold focus:ring-2 focus:ring-[#E4002B] outline-none"
-                  />
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Nama</label>
+                  <input type="text" value={genNamaPelanggan} onChange={(e) => setGenNamaPelanggan(e.target.value)} className="w-full border rounded-lg p-2 text-xs font-bold outline-none" />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-emerald-700 mb-1">
-                    2. Revisi Total Tagihan (Angka)
-                  </label>
-                  <input
-                    type="number"
-                    value={genNominal}
-                    onChange={(e) => setGenNominal(e.target.value)}
-                    placeholder="909090"
-                    className="w-full border-2 border-emerald-300 bg-emerald-50/40 rounded-lg p-2 text-xs font-extrabold text-emerald-900 focus:border-emerald-600 outline-none"
-                  />
-                  <span className="text-[10px] text-emerald-700 font-semibold">
-                    Format: {formatRupiah(genNominal)}
-                  </span>
+                  <label className="block text-xs font-bold text-emerald-700 mb-1">Nominal</label>
+                  <input type="number" value={genNominal} onChange={(e) => setGenNominal(e.target.value)} className="w-full border-2 border-emerald-300 bg-emerald-50/40 rounded-lg p-2 text-xs font-extrabold text-emerald-900 outline-none" />
                 </div>
               </div>
-
-              {selectedCustomerId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleSaveAndSyncCustomer('BELUM_CHAT');
-                    alert('? Perubahan nominal & periode pelanggan tersimpan ke database!');
-                  }}
-                  className="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 rounded-lg text-xs transition"
-                >
-                  ?? Simpan Update Nominal ke Master Pelanggan
-                </button>
-              )}
             </div>
           </div>
 
-          {/* Panel Kanan: Live Preview & Tombol Kirim WA / Copy */}
-          <div className="bg-gray-900 text-emerald-300 p-5 rounded-xl shadow flex flex-col justify-between space-y-3">
+          <div className="bg-gray-900 text-emerald-300 p-5 rounded-xl shadow flex flex-col justify-between">
             <div>
               <div className="flex justify-between items-center mb-2">
-                <span className="text-gray-300 font-bold text-xs">?? Live Preview Pesan (Bisa Diedit Manual):</span>
+                <span className="text-gray-300 font-bold text-xs">💬 Preview Pesan:</span>
                 <button
                   onClick={async () => {
                     navigator.clipboard.writeText(editableMessage);
                     if (selectedCustomerId) await handleSaveAndSyncCustomer('SUDAH_CHAT');
-                    alert('?? Pesan berhasil disalin!');
+                    alert('📋 Pesan disalin!');
                   }}
-                  className="bg-[#E4002B] hover:bg-[#c70025] text-white px-3 py-1.5 rounded text-xs font-bold transition shadow"
+                  className="bg-[#E4002B] text-white px-3 py-1.5 rounded text-xs font-bold"
                 >
-                  ?? Copy Pesan
+                  Copy
                 </button>
               </div>
-
               <textarea
-                rows="14"
+                rows="12"
                 value={editableMessage}
                 onChange={(e) => setEditableMessage(e.target.value)}
-                className="w-full bg-gray-800 text-white p-3.5 rounded-lg border border-gray-700 focus:border-emerald-400 focus:outline-none text-xs leading-relaxed font-sans"
+                className="w-full bg-gray-800 text-white p-3 rounded-lg text-xs font-sans outline-none"
               />
             </div>
-
-            <button
-              onClick={handleOpenWhatsApp}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-xs transition shadow flex items-center justify-center gap-2"
-            >
-              <span>?? Kirim Langsung ke WhatsApp & Tandai Sudah Chat</span>
+            <button onClick={handleOpenWhatsApp} className="w-full mt-4 bg-emerald-600 text-white font-bold py-2.5 rounded-lg text-xs">
+              📲 Kirim ke WhatsApp
             </button>
           </div>
         </div>
 
-        {/* Bagian 2: Master Data Pelanggan Indibiz (Input Manual & Bulk Import Excel) */}
+        {/* Master Data */}
         <div className="bg-white rounded-xl shadow p-5 space-y-4">
-          <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b pb-3">
-            <div>
-              <h3 className="font-bold text-gray-800 text-sm">??? Master Data Pelanggan Indibiz</h3>
-              <p className="text-[11px] text-gray-500">
-                Simpan daftar pelanggan sekali saja (atau upload Excel) agar tinggal pilih saat kirim reminder.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow transition">
-                ?? Import Master Pelanggan (Excel/CSV)
+          <div className="flex flex-col md:flex-row justify-between border-b pb-3 gap-2">
+            <h3 className="font-bold text-gray-800 text-sm">🗂️ Master Data Pelanggan</h3>
+            <div className="flex gap-2">
+              <label className="cursor-pointer bg-emerald-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+                📥 Import Excel
                 <input type="file" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} className="hidden" />
               </label>
-              {customers.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearAll}
-                  className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow transition"
-                >
-                  ??? Reset Semua ({customers.length})
-                </button>
-              )}
+              <button onClick={handleClearAll} className="bg-rose-600 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+                🗑️ Reset
+              </button>
             </div>
           </div>
 
-          {/* Form Tambah Cepat Master Pelanggan */}
           <form onSubmit={handleAddCustomer} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 bg-gray-50 p-3 rounded-xl border">
-            <input
-              type="text"
-              placeholder="Nomor Layanan (131236...)"
-              value={newNomor}
-              onChange={(e) => setNewNomor(e.target.value)}
-              required
-              className="border rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-[#E4002B]"
-            />
-            <input
-              type="text"
-              placeholder="Nama Pelanggan (MTSN 1...)"
-              value={newNama}
-              onChange={(e) => setNewNama(e.target.value)}
-              required
-              className="border rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-[#E4002B]"
-            />
-            <input
-              type="text"
-              placeholder="No. WA (0812...)"
-              value={newWa}
-              onChange={(e) => setNewWa(e.target.value)}
-              className="border rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-[#E4002B]"
-            />
-            <input
-              type="number"
-              placeholder="Tagihan Default (909090)"
-              value={newNominal}
-              onChange={(e) => setNewNominal(e.target.value)}
-              className="border rounded-lg p-2 text-xs bg-white outline-none focus:ring-2 focus:ring-[#E4002B]"
-            />
-            <button
-              type="submit"
-              className="bg-[#E4002B] hover:bg-[#B80022] text-white font-bold rounded-lg p-2 text-xs transition shadow"
-            >
-              + Tambah Pelanggan
-            </button>
+            <input type="text" placeholder="Nomor Layanan" value={newNomor} onChange={(e) => setNewNomor(e.target.value)} required className="border rounded-lg p-2 text-xs outline-none" />
+            <input type="text" placeholder="Nama Pelanggan" value={newNama} onChange={(e) => setNewNama(e.target.value)} required className="border rounded-lg p-2 text-xs outline-none" />
+            <input type="text" placeholder="No. WA" value={newWa} onChange={(e) => setNewWa(e.target.value)} className="border rounded-lg p-2 text-xs outline-none" />
+            <input type="number" placeholder="Tagihan" value={newNominal} onChange={(e) => setNewNominal(e.target.value)} className="border rounded-lg p-2 text-xs outline-none" />
+            <button type="submit" className="bg-[#E4002B] text-white font-bold rounded-lg p-2 text-xs">+ Tambah</button>
           </form>
 
-          {/* Filter & Search Tabel */}
-          <div className="flex flex-wrap justify-between items-center gap-2 pt-1">
-            <div className="flex gap-2">
-              <button
-                onClick={() => setStatusFilter('ALL')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'ALL' ? 'bg-slate-800 text-white' : 'bg-gray-100 text-gray-600'}`}
-              >
-                Semua ({customers.length})
-              </button>
-              <button
-                onClick={() => setStatusFilter('BELUM_CHAT')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'BELUM_CHAT' ? 'bg-[#E4002B] text-white' : 'bg-gray-100 text-gray-600'}`}
-              >
-                ? Belum Di-Chat ({customers.filter((c) => (c.status_chat || 'BELUM_CHAT') === 'BELUM_CHAT').length})
-              </button>
-              <button
-                onClick={() => setStatusFilter('SUDAH_CHAT')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'SUDAH_CHAT' ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-600'}`}
-              >
-                ?? Sudah Di-Chat ({customers.filter((c) => c.status_chat === 'SUDAH_CHAT').length})
-              </button>
-              <button
-                onClick={() => setStatusFilter('LUNAS')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'LUNAS' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600'}`}
-              >
-                ? Lunas ({customers.filter((c) => c.status_chat === 'LUNAS').length})
-              </button>
+          <div className="flex justify-between items-center py-2">
+            <div className="flex gap-1 text-xs font-bold">
+              <button onClick={() => setStatusFilter('ALL')} className={`px-2 py-1 rounded ${statusFilter === 'ALL' ? 'bg-slate-800 text-white' : 'bg-gray-100'}`}>Semua ({customers.length})</button>
+              <button onClick={() => setStatusFilter('BELUM_CHAT')} className={`px-2 py-1 rounded ${statusFilter === 'BELUM_CHAT' ? 'bg-[#E4002B] text-white' : 'bg-gray-100'}`}>Belum Chat</button>
+              <button onClick={() => setStatusFilter('SUDAH_CHAT')} className={`px-2 py-1 rounded ${statusFilter === 'SUDAH_CHAT' ? 'bg-amber-600 text-white' : 'bg-gray-100'}`}>Sudah Chat</button>
+              <button onClick={() => setStatusFilter('LUNAS')} className={`px-2 py-1 rounded ${statusFilter === 'LUNAS' ? 'bg-emerald-600 text-white' : 'bg-gray-100'}`}>Lunas</button>
             </div>
-
-            <input
-              type="text"
-              placeholder="?? Cari Nomor Layanan / Nama..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="border rounded-lg p-2 text-xs w-full sm:w-56 outline-none focus:ring-2 focus:ring-[#E4002B]"
-            />
+            <input type="text" placeholder="Cari..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="border rounded-lg p-2 text-xs w-48 outline-none" />
           </div>
 
-          {/* Tabel Daftar Pelanggan */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b bg-gray-50 text-gray-600">
-                  <th className="p-3">No</th>
-                  <th className="p-3">Nomor Layanan</th>
-                  <th className="p-3">Nama Pelanggan</th>
-                  <th className="p-3">No. WA</th>
-                  <th className="p-3">Tagihan Terakhir</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3 text-center">Aksi</th>
+                  <th className="p-2">No</th>
+                  <th className="p-2">Layanan</th>
+                  <th className="p-2">Nama</th>
+                  <th className="p-2">WA</th>
+                  <th className="p-2">Tagihan</th>
+                  <th className="p-2">Status</th>
+                  <th className="p-2 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredCustomers.length === 0 ? (
-                  <tr>
-                    <td colSpan="7" className="text-center p-4 text-gray-500">
-                      Belum ada data pelanggan. Tambahkan di atas atau import file Excel.
-                    </td>
-                  </tr>
+                  <tr><td colSpan="7" className="text-center p-4 text-gray-500">Belum ada data.</td></tr>
                 ) : (
                   filteredCustomers.map((row, idx) => (
                     <tr key={row.id} className="border-b hover:bg-gray-50">
-                      <td className="p-3 font-semibold">{idx + 1}</td>
-                      <td className="p-3 font-mono font-bold text-slate-700">{row.nomor_layanan}</td>
-                      <td className="p-3 font-bold text-gray-800">{row.nama_pelanggan}</td>
-                      <td className="p-3 font-mono text-gray-600">{row.no_wa || '-'}</td>
-                      <td className="p-3 font-bold text-emerald-700">{formatRupiah(row.nominal)}</td>
-                      <td className="p-3">
+                      <td className="p-2 font-semibold">{idx + 1}</td>
+                      <td className="p-2 font-mono font-bold">{row.nomor_layanan}</td>
+                      <td className="p-2 font-bold text-gray-800">{row.nama_pelanggan}</td>
+                      <td className="p-2 font-mono">{row.no_wa || '-'}</td>
+                      <td className="p-2 font-bold text-emerald-700">{formatRupiah(row.nominal)}</td>
+                      <td className="p-2">
                         <select
                           value={row.status_chat || 'BELUM_CHAT'}
                           onChange={(e) => handleStatusChange(row, e.target.value)}
-                          className={`p-1.5 rounded-lg font-bold text-xs border outline-none ${
-                            row.status_chat === 'LUNAS'
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                              : row.status_chat === 'SUDAH_CHAT'
-                              ? 'bg-amber-100 text-amber-800 border-amber-300'
-                              : 'bg-red-50 text-[#E4002B] border-red-200'
-                          }`}
+                          className="p-1 rounded font-bold border outline-none text-[11px]"
                         >
-                          <option value="BELUM_CHAT">? Belum Di-Chat</option>
-                          <option value="SUDAH_CHAT">?? Sudah Di-Chat</option>
-                          <option value="LUNAS">? Lunas</option>
+                          <option value="BELUM_CHAT">Belum Chat</option>
+                          <option value="SUDAH_CHAT">Sudah Chat</option>
+                          <option value="LUNAS">Lunas</option>
                         </select>
                       </td>
-                      <td className="p-3 text-center space-x-1.5">
-                        <button
-                          onClick={() => {
-                            handleSelectCustomer(row.id);
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }}
-                          className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-2.5 py-1 rounded text-xs transition shadow"
-                        >
-                          ? Pilih & Chat
-                        </button>
-                        <button
-                          onClick={() => handleDeleteCustomer(row.id)}
-                          className="bg-[#E4002B] hover:bg-[#B80022] text-white font-bold px-2.5 py-1 rounded text-xs transition shadow"
-                        >
-                          Hapus
-                        </button>
+                      <td className="p-2 text-center space-x-1">
+                        <button onClick={() => { handleSelectCustomer(row.id); window.scrollTo(0,0); }} className="bg-blue-600 text-white font-bold px-2 py-1 rounded text-[10px]">Pilih</button>
+                        <button onClick={() => handleDeleteCustomer(row.id)} className="bg-[#E4002B] text-white font-bold px-2 py-1 rounded text-[10px]">Hapus</button>
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
-
           </div>
         </div>
       </div>
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
