@@ -241,7 +241,7 @@ export default function SuratTagihanPage() {
       </div>
 
       {/* AREA HASIL PRINT */}
-      <div className="max-w-[210mm] mx-auto bg-white p-[20mm] shadow-lg border print:shadow-none print:border-none print:p-0 print:m-0 mt-6 text-black">
+      <div className="max-w-[210mm] mx-auto bg-white p-[20mm] shadow-lg border print:shadow-none print:border-none print:p-0 print:m-0 mt-6 text-black print-container">
         
         {/* Kop Surat */}
         <div className="flex justify-end mb-6">
@@ -262,7 +262,7 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Isi Surat */}
-        <div className="font-serif text-[13px] leading-relaxed text-justify space-y-3">
+        <div className="font-serif text-[12px] leading-snug text-justify space-y-2">
           <p><span className="font-bold">Perihal : Penyelesaian Tunggakan Layanan Telkom dengan nomor {nomorLayanan || '[Nomor Layanan]'}</span></p>
 
           <p>
@@ -348,17 +348,33 @@ export default function SuratTagihanPage() {
 
       </div>
       
-      {/* CSS Print Khusus */}
+      {/* CSS Print Khusus - Paksa Muat 1 Lembar A4 */}
       <style dangerouslySetInnerHTML={{__html: `
         @media print {
           body { background-color: white !important; }
-          @page { size: A4; margin: 15mm; }
+          @page { size: A4 portrait; margin: 10mm; }
+          
           .print\\:hidden { display: none !important; }
           .print\\:shadow-none { box-shadow: none !important; }
           .print\\:border-none { border: none !important; }
           .print\\:p-0 { padding: 0 !important; }
+          
+          /* Trik memaksa 1 halaman: Skala konten agar pas */
+          .print-container {
+            transform: scale(0.88); /* Perkecil ukuran agar muat 1 halaman */
+            transform-origin: top center;
+            width: 100% !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            page-break-after: avoid;
+          }
+          
+          /* Mencegah baris/tabel terpotong di tengah */
+          table, tr, td, th, img { page-break-inside: avoid; }
         }
       `}} />
     </div>
   );
 }
+
