@@ -9,7 +9,6 @@ export default function IndibizBillingPage() {
   const [customers, setCustomers] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   
-  // State Form
   const [newNomor, setNewNomor] = useState('');
   const [newNama, setNewNama] = useState('');
   const [newWa, setNewWa] = useState('');
@@ -86,16 +85,28 @@ export default function IndibizBillingPage() {
       try {
         const bstr = evt.target.result;
         const wb = window.XLSX.read(bstr, { type: 'binary' });
-        const items = parseTelkomWorkbook(window.XLSX, wb, user.nama_lengkap, 'Bulan Ini');
+        
+        // BACA FILE & BUANG BARIS KOSONG
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rawData = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        const cleanData = rawData.filter(row => row.length > 0 && row[0] !== '' && row[1] !== '');
 
-        if (items.length === 0) {
-          alert('⚠️ File Excel tidak berisi data yang valid.');
+        if (cleanData.length === 0) {
+          alert('⚠️ File Excel kosong atau format tidak sesuai.');
           e.target.value = '';
           setIsLoading(false);
           return;
         }
 
-        alert(`Membaca ${items.length} data. Mengirim ke server...`);
+        // Susun ulang data menjadi format yang diminta API
+        const items = cleanData.map(row => ({
+          nomorLayanan: String(row[0] || ''),
+          namaPelanggan: String(row[1] || ''),
+          noWa: String(row[2] || ''),
+          nominal: 0
+        }));
+
+        alert(`Membaca ${items.length} baris valid. Memulai upload...`);
 
         const res = await fetch('/api/indibiz', {
           method: 'POST',
@@ -105,13 +116,13 @@ export default function IndibizBillingPage() {
 
         const data = await res.json();
         if (res.ok) {
-          alert(`🚀 Sukses! ${data.count} data berhasil masuk ke database.`);
+          alert(`🚀 Sukses! ${data.count} data unik berhasil disimpan.`);
           fetchCustomers(user.id);
         } else {
           alert('❌ GAGAL DARI SERVER:\n' + data.message);
         }
       } catch (err) {
-        alert('❌ ERROR JARINGAN:\n' + err.message);
+        alert('❌ ERROR:\n' + err.message);
       }
       setIsLoading(false);
       e.target.value = '';
@@ -136,7 +147,6 @@ export default function IndibizBillingPage() {
           <Link href="/dashboard" className="text-sm bg-red-600 text-white px-4 py-2 rounded-lg">Kembali</Link>
         </div>
 
-        {/* Form Input & Upload */}
         <div className="bg-white p-6 rounded-xl shadow space-y-4">
           <div>
             <h2 className="font-bold text-slate-700 mb-2">1. Upload File Excel</h2>
@@ -165,7 +175,6 @@ export default function IndibizBillingPage() {
           </div>
         </div>
 
-        {/* Tabel Data */}
         <div className="bg-white p-6 rounded-xl shadow">
           <div className="flex justify-between items-center mb-4">
             <h2 className="font-bold text-slate-700">Data Tersimpan ({customers.length})</h2>
