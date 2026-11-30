@@ -8,7 +8,7 @@ export async function GET(request) {
   if (!userId) return NextResponse.json({ message: 'User ID diperlukan' }, { status: 400 });
 
   try {
-    const data = await sql`SELECT * FROM indibiz_billing WHERE user_id = ${Number(userId)} ORDER BY nama_pelanggan ASC LIMIT 10000`;
+    const data = await sql`SELECT * FROM indibiz_billing WHERE user_id = ${Number(userId)} ORDER BY nama_pelanggan ASC LIMIT 5000`;
     return NextResponse.json({ data }, { status: 200 });
   } catch (error) {
     return NextResponse.json({ message: error.message, error: error.message }, { status: 500 });
@@ -22,32 +22,39 @@ export async function POST(request) {
     if (!userId) return NextResponse.json({ message: 'User ID tidak valid' }, { status: 400 });
 
     if (Array.isArray(body.items)) {
-      const uniqueRows = new Map();
-      // 1. Bersihkan data: Buang yang kosong & hilangkan duplikat
-      for (const item of body.items) {
+      // 1. Filter ketat: pastikan nomor layanan minimal 6 karakter & nama tidak kosong
+      const validRows = body.items.filter(item => {
         const snd = String(item.nomorLayanan || '').trim();
-        const nama = String(item.namaPelanggan || '').toUpperCase().trim();
-        if (!snd || !nama) continue; // Lewati jika kosong
+        const nama = String(item.namaPelanggan || '').trim();
+        return snd.length > 5 && nama.length > 2;
+      });
+
+      if (validRows.length === 0) return NextResponse.json({ message: 'Tidak ada data valid', count: 0 }, { status: 200 });
+
+      // 2. Susun kueri Bulk Insert
+      const valuesSql = [];
+      const params = [userId];
+      let p = 2;
+      
+      for (const item of validRows) {
+        const snd = String(item.nomorLayanan).trim();
+        const nama = String(item.namaPelanggan).toUpperCase().trim();
+        const wa = String(item.noWa || '').trim();
+        const nominal = Math.max(0, Math.round(Number(item.nominal) || 0));
         
-        // Hanya simpan 1 data per nomor layanan
-        uniqueRows.set(snd, { snd, nama, noWa: String(item.noWa || '') });
+        valuesSql.push(`($1, $${p++}, $${p++}, $${p++}, $${p++})`);
+        params.push(snd, nama, wa, nominal);
       }
 
-      let successCount = 0;
-      // 2. Masukkan ke database
-      for (const row of uniqueRows.values()) {
-        try {
-          await sql`
-            INSERT INTO indibiz_billing (user_id, nomor_layanan, nama_pelanggan, no_wa)
-            VALUES (${userId}, ${row.snd}, ${row.nama}, ${row.noWa})
-            ON CONFLICT (user_id, nomor_layanan) DO NOTHING
-          `;
-          successCount++;
-        } catch (err) {
-          console.error('Error saving row:', err.message);
-        }
-      }
-      return NextResponse.json({ message: 'Sukses', count: successCount }, { status: 201 });
+      // 3. Eksekusi sekaligus
+      const finalSql = `
+        INSERT INTO indibiz_billing (user_id, nomor_layanan, nama_pelanggan, no_wa, nominal)
+        VALUES ${valuesSql.join(', ')}
+        ON CONFLICT (user_id, nomor_layanan) DO NOTHING
+      `;
+
+      await sql.query(finalSql, params);
+      return NextResponse.json({ message: 'Sukses', count: validRows.length }, { status: 201 });
     }
 
     // Insert Manual

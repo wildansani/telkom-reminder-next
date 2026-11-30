@@ -2,7 +2,6 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { parseTelkomWorkbook } from '../../../lib/telkomExcelParser';
 
 export default function IndibizBillingPage() {
   const [user, setUser] = useState(null);
@@ -35,11 +34,7 @@ export default function IndibizBillingPage() {
     try {
       const res = await fetch(`/api/indibiz?userId=${userId}`);
       const result = await res.json();
-      if (res.ok) {
-        setCustomers(result.data || []);
-      } else {
-        alert('Gagal memuat data: ' + result.message);
-      }
+      if (res.ok) setCustomers(result.data || []);
     } catch (err) {
       console.error(err);
     }
@@ -53,24 +48,20 @@ export default function IndibizBillingPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user.id,
-          nomorLayanan: newNomor,
-          namaPelanggan: newNama,
-          noWa: newWa,
+          userId: user.id, nomorLayanan: newNomor, namaPelanggan: newNama, noWa: newWa,
           nominal: parseInt(String(newNominal).replace(/\D/g, ''), 10) || 0,
         }),
       });
-      
       const data = await res.json();
       if (res.ok) {
         alert('✅ Berhasil disimpan!');
         setNewNomor(''); setNewNama(''); setNewWa(''); setNewNominal('');
         fetchCustomers(user.id);
       } else {
-        alert('❌ GAGAL DARI SERVER:\n' + data.message);
+        alert('❌ GAGAL: ' + data.message);
       }
     } catch (err) {
-      alert('❌ ERROR JARINGAN:\n' + err.message);
+      alert('❌ ERROR JARINGAN: ' + err.message);
     }
     setIsLoading(false);
   };
@@ -85,29 +76,36 @@ export default function IndibizBillingPage() {
       try {
         const bstr = evt.target.result;
         const wb = window.XLSX.read(bstr, { type: 'binary' });
-        
-        // BACA FILE & BUANG BARIS KOSONG
         const ws = wb.Sheets[wb.SheetNames[0]];
+        
+        // BACA EXCEL SEBAGAI ARRAY
         const rawData = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-        const cleanData = rawData.filter(row => row.length > 0 && row[0] !== '' && row[1] !== '');
+        
+        // FILTER: Hanya ambil baris yang punya nomor (kolom 0) dan nama (kolom 1)
+        const validData = rawData.filter(row => {
+          const snd = String(row[0] || '').trim();
+          const nama = String(row[1] || '').trim();
+          return snd.length > 5 && nama.length > 2 && !nama.includes('Nama Pelanggan');
+        });
 
-        if (cleanData.length === 0) {
-          alert('⚠️ File Excel kosong atau format tidak sesuai.');
+        if (validData.length === 0) {
+          alert('⚠️ Tidak ada data valid di Excel.');
           e.target.value = '';
           setIsLoading(false);
           return;
         }
 
-        // Susun ulang data menjadi format yang diminta API
-        const items = cleanData.map(row => ({
-          nomorLayanan: String(row[0] || ''),
-          namaPelanggan: String(row[1] || ''),
-          noWa: String(row[2] || ''),
+        // Susun array objek untuk dikirim
+        const items = validData.map(row => ({
+          nomorLayanan: String(row[0] || '').trim(),
+          namaPelanggan: String(row[1] || '').trim(),
+          noWa: String(row[2] || '').trim(),
           nominal: 0
         }));
 
-        alert(`Membaca ${items.length} baris valid. Memulai upload...`);
+        alert(`Membaca ${items.length} data valid. Mengirim ke server...`);
 
+        // Kirim dalam 1x request (bulk insert)
         const res = await fetch('/api/indibiz', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -116,13 +114,13 @@ export default function IndibizBillingPage() {
 
         const data = await res.json();
         if (res.ok) {
-          alert(`🚀 Sukses! ${data.count} data unik berhasil disimpan.`);
+          alert(`🚀 Sukses! ${data.count} data berhasil disimpan.`);
           fetchCustomers(user.id);
         } else {
-          alert('❌ GAGAL DARI SERVER:\n' + data.message);
+          alert('❌ GAGAL: ' + data.message);
         }
       } catch (err) {
-        alert('❌ ERROR:\n' + err.message);
+        alert('❌ ERROR: ' + err.message);
       }
       setIsLoading(false);
       e.target.value = '';
@@ -141,7 +139,6 @@ export default function IndibizBillingPage() {
   return (
     <div className="bg-gray-50 min-h-screen p-6 font-sans">
       <div className="max-w-4xl mx-auto space-y-6">
-        
         <div className="flex justify-between items-center bg-white p-4 rounded-xl shadow">
           <h1 className="text-xl font-bold text-slate-800">Indibiz Master Data</h1>
           <Link href="/dashboard" className="text-sm bg-red-600 text-white px-4 py-2 rounded-lg">Kembali</Link>
@@ -150,17 +147,9 @@ export default function IndibizBillingPage() {
         <div className="bg-white p-6 rounded-xl shadow space-y-4">
           <div>
             <h2 className="font-bold text-slate-700 mb-2">1. Upload File Excel</h2>
-            <input 
-              type="file" 
-              accept=".xlsx, .xls, .csv" 
-              onChange={handleFileUpload} 
-              disabled={isLoading}
-              className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" 
-            />
+            <input type="file" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} disabled={isLoading} className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
           </div>
-
           <hr className="my-4" />
-
           <div>
             <h2 className="font-bold text-slate-700 mb-2">2. Tambah Manual</h2>
             <form onSubmit={handleAddManual} className="grid grid-cols-1 md:grid-cols-5 gap-3">
@@ -169,7 +158,7 @@ export default function IndibizBillingPage() {
               <input type="text" placeholder="No WA" value={newWa} onChange={e => setNewWa(e.target.value)} className="border p-2 rounded text-sm" />
               <input type="number" placeholder="Nominal" value={newNominal} onChange={e => setNewNominal(e.target.value)} className="border p-2 rounded text-sm" />
               <button type="submit" disabled={isLoading} className="bg-blue-600 text-white font-bold rounded px-4 py-2 hover:bg-blue-700 disabled:opacity-50">
-                {isLoading ? 'Loading...' : '+ Simpan'}
+                {isLoading ? 'Menyimpan...' : '+ Simpan'}
               </button>
             </form>
           </div>
@@ -178,20 +167,12 @@ export default function IndibizBillingPage() {
         <div className="bg-white p-6 rounded-xl shadow">
           <div className="flex justify-between items-center mb-4">
             <h2 className="font-bold text-slate-700">Data Tersimpan ({customers.length})</h2>
-            <button onClick={handleClearAll} className="text-sm bg-red-100 text-red-700 px-3 py-1 rounded hover:bg-red-200">
-              Hapus Semua
-            </button>
+            <button onClick={handleClearAll} className="text-sm bg-red-100 text-red-700 px-3 py-1 rounded hover:bg-red-200">Hapus Semua</button>
           </div>
-          
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-slate-700">
-                <tr>
-                  <th className="p-3">Nomor Layanan</th>
-                  <th className="p-3">Nama Pelanggan</th>
-                  <th className="p-3">No WA</th>
-                  <th className="p-3">Nominal</th>
-                </tr>
+                <tr><th className="p-3">Nomor Layanan</th><th className="p-3">Nama Pelanggan</th><th className="p-3">No WA</th><th className="p-3">Nominal</th></tr>
               </thead>
               <tbody>
                 {customers.length === 0 ? (
@@ -210,7 +191,6 @@ export default function IndibizBillingPage() {
             </table>
           </div>
         </div>
-
       </div>
     </div>
   );
