@@ -1,9 +1,7 @@
-﻿'use client';
+'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { parseTelkomWorkbook } from '../../../lib/telkomExcelParser';
-import { uploadItemsInChunks } from '../../../lib/chunkedSync';
 import { parseTelkomWorkbook } from '../../../lib/telkomExcelParser';
 import { uploadItemsInChunks } from '../../../lib/chunkedSync';
 
@@ -178,7 +176,7 @@ Billing Telkom Priangan Timur`;
       const itemsToSync = parseTelkomWorkbook(window.XLSX, wb, user.nama_lengkap, defaultPeriode);
 
       if (itemsToSync.length === 0) {
-        alert('⚠️ Tidak ada data SND / pelanggan yang ditemukan.');
+        alert('?? Tidak ada data SND / pelanggan yang ditemukan.');
         e.target.value = '';
         return;
       }
@@ -190,10 +188,10 @@ Billing Telkom Priangan Timur`;
       });
 
       if (res.ok) {
-        alert(`🚀 Berhasil mengimpor & menyinkronkan ${itemsToSync.length} data SND ke seluruh modul!`);
+        alert(`?? Berhasil mengimpor & menyinkronkan ${itemsToSync.length} data SND ke seluruh modul!`);
         fetchCustomers(user.id);
       } else {
-        alert('❌ Gagal mengimpor data ke database.');
+        alert('? Gagal mengimpor data ke database.');
       }
       e.target.value = '';
     };
@@ -217,12 +215,12 @@ Billing Telkom Priangan Timur`;
   };
 
   const handleClearAll = async () => {
-    if (!confirm('⚠️ Yakin ingin mengosongkan SEMUA data pelanggan Indibiz agar bisa import ulang dari awal?')) return;
+    if (!confirm('?? Yakin ingin mengosongkan SEMUA data pelanggan Indibiz agar bisa import ulang dari awal?')) return;
     const res = await fetch(`/api/indibiz?clearAllUserId=${user.id}`, { method: 'DELETE' });
     if (res.ok) {
       setSelectedCustomerId('');
       fetchCustomers(user.id);
-      alert('🧹 Semua data berhasil dikosongkan! Silakan import ulang file Excel kamu.');
+      alert('?? Semua data berhasil dikosongkan! Silakan import ulang file Excel kamu.');
     }
   };
 
@@ -252,7 +250,7 @@ Billing Telkom Priangan Timur`;
           </div>
           <div className="flex items-center gap-3">
             <Link href="/dashboard" className="text-xs bg-white text-[#E4002B] font-bold px-3 py-1.5 rounded hover:bg-gray-100 transition shadow">
-              🔙 Menu Utama
+              ?? Menu Utama
             </Link>
             <span className="text-xs bg-black/30 px-3 py-1 rounded-full font-bold hidden sm:inline">
               {user.nama_lengkap}
@@ -267,7 +265,7 @@ Billing Telkom Priangan Timur`;
           {/* Panel Kiri: Pilih Pelanggan & Revisi Nominal */}
           <div className="bg-white rounded-xl shadow p-5 space-y-4">
             <div className="border-b pb-3">
-              <h3 className="font-bold text-gray-800 text-sm">⚡ Generator Chat Pengingat Pelanggan</h3>
+              <h3 className="font-bold text-gray-800 text-sm">? Generator Chat Pengingat Pelanggan</h3>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 Pilih pelanggan dari master data, cek nominal tagihan, lalu langsung kirim atau copy.
               </p>
@@ -286,7 +284,7 @@ Billing Telkom Priangan Timur`;
                   <option value="">-- Pilih Pelanggan ({customers.length} Tersimpan) atau Isi Manual --</option>
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.nama_pelanggan} ({c.nomor_layanan}) {c.status_chat === 'SUDAH_CHAT' ? '✅' : ''}
+                      {c.nama_pelanggan} ({c.nomor_layanan}) {c.status_chat === 'SUDAH_CHAT' ? '?' : ''}
                     </option>
                   ))}
                 </select>
@@ -372,11 +370,11 @@ Billing Telkom Priangan Timur`;
                   type="button"
                   onClick={() => {
                     handleSaveAndSyncCustomer('BELUM_CHAT');
-                    alert('✅ Perubahan nominal & periode pelanggan tersimpan ke database!');
+                    alert('? Perubahan nominal & periode pelanggan tersimpan ke database!');
                   }}
                   className="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 rounded-lg text-xs transition"
                 >
-                  💾 Simpan Update Nominal ke Master Pelanggan
+                  ?? Simpan Update Nominal ke Master Pelanggan
                 </button>
               )}
             </div>
@@ -386,16 +384,16 @@ Billing Telkom Priangan Timur`;
           <div className="bg-gray-900 text-emerald-300 p-5 rounded-xl shadow flex flex-col justify-between space-y-3">
             <div>
               <div className="flex justify-between items-center mb-2">
-                <span className="text-gray-300 font-bold text-xs">💬 Live Preview Pesan (Bisa Diedit Manual):</span>
+                <span className="text-gray-300 font-bold text-xs">?? Live Preview Pesan (Bisa Diedit Manual):</span>
                 <button
                   onClick={async () => {
                     navigator.clipboard.writeText(editableMessage);
                     if (selectedCustomerId) await handleSaveAndSyncCustomer('SUDAH_CHAT');
-                    alert('📋 Pesan berhasil disalin!');
+                    alert('?? Pesan berhasil disalin!');
                   }}
                   className="bg-[#E4002B] hover:bg-[#c70025] text-white px-3 py-1.5 rounded text-xs font-bold transition shadow"
                 >
-                  📋 Copy Pesan
+                  ?? Copy Pesan
                 </button>
               </div>
 
@@ -411,7 +409,7 @@ Billing Telkom Priangan Timur`;
               onClick={handleOpenWhatsApp}
               className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-lg text-xs transition shadow flex items-center justify-center gap-2"
             >
-              <span>📲 Kirim Langsung ke WhatsApp & Tandai Sudah Chat</span>
+              <span>?? Kirim Langsung ke WhatsApp & Tandai Sudah Chat</span>
             </button>
           </div>
         </div>
@@ -420,7 +418,7 @@ Billing Telkom Priangan Timur`;
         <div className="bg-white rounded-xl shadow p-5 space-y-4">
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b pb-3">
             <div>
-              <h3 className="font-bold text-gray-800 text-sm">🗂️ Master Data Pelanggan Indibiz</h3>
+              <h3 className="font-bold text-gray-800 text-sm">??? Master Data Pelanggan Indibiz</h3>
               <p className="text-[11px] text-gray-500">
                 Simpan daftar pelanggan sekali saja (atau upload Excel) agar tinggal pilih saat kirim reminder.
               </p>
@@ -428,7 +426,7 @@ Billing Telkom Priangan Timur`;
 
             <div className="flex flex-wrap items-center gap-2">
               <label className="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow transition">
-                📥 Import Master Pelanggan (Excel/CSV)
+                ?? Import Master Pelanggan (Excel/CSV)
                 <input type="file" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} className="hidden" />
               </label>
               {customers.length > 0 && (
@@ -437,7 +435,7 @@ Billing Telkom Priangan Timur`;
                   onClick={handleClearAll}
                   className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow transition"
                 >
-                  🗑️ Reset Semua ({customers.length})
+                  ??? Reset Semua ({customers.length})
                 </button>
               )}
             </div>
@@ -496,25 +494,25 @@ Billing Telkom Priangan Timur`;
                 onClick={() => setStatusFilter('BELUM_CHAT')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'BELUM_CHAT' ? 'bg-[#E4002B] text-white' : 'bg-gray-100 text-gray-600'}`}
               >
-                ⏳ Belum Di-Chat ({customers.filter((c) => (c.status_chat || 'BELUM_CHAT') === 'BELUM_CHAT').length})
+                ? Belum Di-Chat ({customers.filter((c) => (c.status_chat || 'BELUM_CHAT') === 'BELUM_CHAT').length})
               </button>
               <button
                 onClick={() => setStatusFilter('SUDAH_CHAT')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'SUDAH_CHAT' ? 'bg-amber-600 text-white' : 'bg-gray-100 text-gray-600'}`}
               >
-                💬 Sudah Di-Chat ({customers.filter((c) => c.status_chat === 'SUDAH_CHAT').length})
+                ?? Sudah Di-Chat ({customers.filter((c) => c.status_chat === 'SUDAH_CHAT').length})
               </button>
               <button
                 onClick={() => setStatusFilter('LUNAS')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold ${statusFilter === 'LUNAS' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600'}`}
               >
-                ✅ Lunas ({customers.filter((c) => c.status_chat === 'LUNAS').length})
+                ? Lunas ({customers.filter((c) => c.status_chat === 'LUNAS').length})
               </button>
             </div>
 
             <input
               type="text"
-              placeholder="🔍 Cari Nomor Layanan / Nama..."
+              placeholder="?? Cari Nomor Layanan / Nama..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="border rounded-lg p-2 text-xs w-full sm:w-56 outline-none focus:ring-2 focus:ring-[#E4002B]"
@@ -562,9 +560,9 @@ Billing Telkom Priangan Timur`;
                               : 'bg-red-50 text-[#E4002B] border-red-200'
                           }`}
                         >
-                          <option value="BELUM_CHAT">⏳ Belum Di-Chat</option>
-                          <option value="SUDAH_CHAT">💬 Sudah Di-Chat</option>
-                          <option value="LUNAS">✅ Lunas</option>
+                          <option value="BELUM_CHAT">? Belum Di-Chat</option>
+                          <option value="SUDAH_CHAT">?? Sudah Di-Chat</option>
+                          <option value="LUNAS">? Lunas</option>
                         </select>
                       </td>
                       <td className="p-3 text-center space-x-1.5">
@@ -575,7 +573,7 @@ Billing Telkom Priangan Timur`;
                           }}
                           className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-2.5 py-1 rounded text-xs transition shadow"
                         >
-                          ⚡ Pilih & Chat
+                          ? Pilih & Chat
                         </button>
                         <button
                           onClick={() => handleDeleteCustomer(row.id)}
@@ -596,6 +594,7 @@ Billing Telkom Priangan Timur`;
     </div>
   );
 }
+
 
 
 
