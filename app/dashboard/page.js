@@ -234,13 +234,31 @@ export default function MainDashboardMenu() {
               <div className="bg-black/25 px-6 py-3.5 border-t border-white/10 flex justify-between items-center group-hover:bg-black/40 transition-colors">
                 <span className="text-xs font-bold text-white">Buat Surat Tagihan</span>
                 <span className="text-sm font-bold text-amber-300 group-hover:translate-x-1 transition-transform">➡️</span>
+              </div>            {/* Modul 5: Laporan Caring */}
+            <Link
+              href="/dashboard/caring"
+              className="group bg-gradient-to-br from-slate-800 via-slate-900 to-black rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 border border-white/15 overflow-hidden flex flex-col justify-between text-white"
+            >
+              <div className="p-6">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 text-white flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">
+                    📊
+                  </div>
+                </div>
+                <h3 className="text-lg font-black text-white">
+                  Laporan Aktivitas Caring
+                </h3>
+                <p className="text-xs text-slate-300 mt-2 leading-relaxed">
+                  Rekap data caring harian, mingguan, dan bulanan. Lengkap dengan grafik distribusi status, frekuensi, dan catatan VOC.
+                </p>
+              </div>
+              <div className="bg-black/40 px-6 py-3.5 border-t border-white/10 flex justify-between items-center group-hover:bg-black/60 transition-colors">
+                <span className="text-xs font-bold text-white">Buka Laporan Caring</span>
+                <span className="text-sm font-bold text-amber-300 group-hover:translate-x-1 transition-transform">➡️</span>
               </div>
             </Link>
-          </div>
-        </div>
-      </div>
-
-      <TelkomFooter />
+ />
     </div>
   );
 }
+
