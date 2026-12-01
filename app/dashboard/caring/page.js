@@ -48,10 +48,7 @@ export default function CaringLogPage() {
         const wb = window.XLSX.read(bstr, { type: 'binary' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         
-        // Baca sebagai array mentah (baris dan kolom) tanpa asumsi header
         const rawData = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-
-        // Filter baris kosong
         const validRows = rawData.filter(row => row.length > 0 && String(row[0]).trim() !== '');
 
         if (validRows.length === 0) {
@@ -61,23 +58,13 @@ export default function CaringLogPage() {
           return;
         }
 
-        // Cek apakah baris pertama adalah header (mengandung kata kunci SND/Nama/Tgl)
         const firstRow = validRows[0].map(c => String(c).toLowerCase());
         const isHeader = firstRow.some(c => c.includes('snd') || c.includes('nama') || c.includes('tgl') || c.includes('tanggal'));
-
-        // Mulai baca dari baris ke-2 jika ada header, atau baris ke-1 jika tidak ada
         const dataRows = isHeader ? validRows.slice(1) : validRows;
 
-        // Proses Mapping
         const items = dataRows.map(row => {
-          let dateVal = '';
-          let sndVal = '';
-          let namaVal = '';
-          let statusVal = '';
-          let freqVal = '1';
-          let vocVal = '';
+          let dateVal = '', sndVal = '', namaVal = '', statusVal = '', freqVal = '1', vocVal = '';
 
-          // Jika ada header, kita petakan berdasarkan nama kolom (jika ada)
           if (isHeader) {
             const header = validRows[0];
             row.forEach((val, idx) => {
@@ -90,7 +77,6 @@ export default function CaringLogPage() {
               if (colName.includes('voc') || colName.includes('catatan')) vocVal = val;
             });
           } else {
-            // Jika tidak ada header, baca berdasarkan urutan posisi kolom: Tgl, SND, Nama, Status, Frekuensi, VOC
             dateVal = row[0] || '';
             sndVal = row[1] || '';
             namaVal = row[2] || '';
@@ -99,10 +85,8 @@ export default function CaringLogPage() {
             vocVal = row[5] || '';
           }
 
-          // Format Tanggal (Mengubah format Excel atau DD/MM/YYYY menjadi YYYY-MM-DD)
           let finalDate = '';
           if (typeof dateVal === 'number') {
-            // Konversi serial date Excel
             const dateObj = new Date(Math.round((dateVal - 25569) * 86400 * 1000));
             finalDate = dateObj.toISOString().split('T')[0];
           } else if (dateVal) {
@@ -113,21 +97,18 @@ export default function CaringLogPage() {
             }
           }
 
-          // Bersihkan frekuensi dari huruf (misal '3x' jadi 3)
-          const cleanFreq = parseInt(String(freqVal).replace(/\D/g, ''), 10) || 1;
-
           return {
             tgl_caring: finalDate,
             snd: String(sndVal).trim(),
             nama_ncli: String(namaVal).trim(),
             status_caring: String(statusVal).trim(),
-            frekuensi: cleanFreq,
+            frekuensi: parseInt(String(freqVal).replace(/\D/g, ''), 10) || 1,
             voc: String(vocVal).trim()
           };
         }).filter(i => i.snd && i.tgl_caring);
 
         if (items.length === 0) {
-          alert('⚠️ Gagal membaca data. Pastikan format tanggal (DD/MM/YYYY) dan kolom SND/Nama terisi.');
+          alert('⚠️ Tidak ada data valid.');
           e.target.value = '';
           setIsLoading(false);
           return;
@@ -164,29 +145,71 @@ export default function CaringLogPage() {
 
   if (!user) return null;
 
-  // FILTER DATA UNTUK REKAP & GRAFIK
-  const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
-  const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay() + 1)); // Senin
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  // --- LOGIKA TANGGAL (WIB) ---
+  const getWibDate = (dateObj) => {
+    // Ubah ke zona waktu WIB (UTC+7) lalu ambil string YYYY-MM-DD
+    const wib = new Date(dateObj.getTime() + (7 * 60 * 60 * 1000));
+    return wib.toISOString().split('T')[0];
+  };
 
+  const now = new Date();
+  const todayStr = getWibDate(now);
+  
+  // Hitung awal minggu (Senin) & awal bulan
+  const startOfWeek = new Date(now);
+  const day = now.getDay() || 7; 
+  if (day !== 1) startOfWeek.setHours(-24 * (day - 1));
+  const startOfWeekStr = getWibDate(startOfWeek);
+  
+  const startOfMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+
+  // --- FILTER DATA UTAMA ---
   const filteredLogs = logs.filter(log => {
     if (filterMode === 'ALL') return true;
-    const logDate = new Date(log.tgl_caring);
     if (filterMode === 'HARI_INI') return log.tgl_caring === todayStr;
-    if (filterMode === 'MINGGU_INI') return logDate >= startOfWeek;
-    if (filterMode === 'BULAN_INI') return logDate >= startOfMonth;
+    if (filterMode === 'MINGGU_INI') return log.tgl_caring >= startOfWeekStr;
+    if (filterMode === 'BULAN_INI') return log.tgl_caring >= startOfMonthStr;
     return true;
   });
 
-  // DATA UNTUK CHART (Distribusi Status Caring)
-  const chartDataMap = {};
+  // --- DATA CHART: DISTRIBUSI STATUS ---
+  const statusMap = {};
   filteredLogs.forEach(log => {
     const status = log.status_caring || 'TANPA STATUS';
-    chartDataMap[status] = (chartDataMap[status] || 0) + 1;
+    statusMap[status] = (statusMap[status] || 0) + 1;
   });
-  const chartData = Object.entries(chartDataMap).map(([label, count]) => ({ label, count })).sort((a,b) => b.count - a.count);
-  const maxChartVal = Math.max(1, ...chartData.map(d => d.count));
+  const statusChart = Object.entries(statusMap).map(([label, count]) => ({ label, count })).sort((a,b) => b.count - a.count);
+  const maxStatusVal = Math.max(1, ...statusChart.map(d => d.count));
+  
+  // Warna Bar Chart Status
+  const statusColors = ['bg-blue-500', 'bg-emerald-500', 'bg-amber-500', 'bg-purple-500', 'bg-rose-500'];
+
+  // --- DATA CHART: REKAP BULANAN ---
+  const monthMap = {};
+  logs.forEach(log => {
+    if (!log.tgl_caring) return;
+    const monthKey = log.tgl_caring.substring(0, 7); // Ambil YYYY-MM
+    monthMap[monthKey] = (monthMap[monthKey] || 0) + 1;
+  });
+  
+  // Urutkan bulan dari yang terlama ke terbaru
+  const monthChart = Object.entries(monthMap)
+    .map(([month, count]) => {
+      const [y, m] = month.split('-');
+      const dateObj = new Date(y, parseInt(m) - 1, 1);
+      const label = dateObj.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' }); // ex: Des 2026
+      return { label, count, monthStr: month };
+    })
+    .sort((a, b) => a.monthStr.localeCompare(b.monthStr)); // Urutkan kronologis
+
+  const maxMonthVal = Math.max(1, ...monthChart.map(d => d.count));
+
+  // --- FORMAT TANGGAL TABEL ---
+  const formatTanggal = (isoString) => {
+    if (!isoString) return '-';
+    const d = new Date(isoString);
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
+  };
 
   return (
     <div className="bg-gradient-to-br from-rose-50 via-red-50/60 to-slate-200 min-h-screen pb-10">
@@ -206,11 +229,11 @@ export default function CaringLogPage() {
         
         {/* Panel Kontrol & Upload */}
         <div className="bg-white rounded-xl shadow p-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div className="flex gap-2 text-xs font-bold">
-            <button onClick={() => setFilterMode('ALL')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'ALL' ? 'bg-slate-800 text-white' : 'bg-gray-100'}`}>Semua Data</button>
-            <button onClick={() => setFilterMode('HARI_INI')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'HARI_INI' ? 'bg-[#E4002B] text-white' : 'bg-gray-100'}`}>Hari Ini</button>
-            <button onClick={() => setFilterMode('MINGGU_INI')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'MINGGU_INI' ? 'bg-amber-500 text-white' : 'bg-gray-100'}`}>Minggu Ini</button>
-            <button onClick={() => setFilterMode('BULAN_INI')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'BULAN_INI' ? 'bg-emerald-600 text-white' : 'bg-gray-100'}`}>Bulan Ini</button>
+          <div className="flex flex-wrap gap-2 text-xs font-bold">
+            <button onClick={() => setFilterMode('ALL')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'ALL' ? 'bg-slate-800 text-white' : 'bg-gray-100 text-gray-700'}`}>Semua Data</button>
+            <button onClick={() => setFilterMode('HARI_INI')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'HARI_INI' ? 'bg-[#E4002B] text-white' : 'bg-gray-100 text-gray-700'}`}>Hari Ini</button>
+            <button onClick={() => setFilterMode('MINGGU_INI')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'MINGGU_INI' ? 'bg-amber-500 text-white' : 'bg-gray-100 text-gray-700'}`}>Minggu Ini</button>
+            <button onClick={() => setFilterMode('BULAN_INI')} className={`px-3 py-1.5 rounded-lg ${filterMode === 'BULAN_INI' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-700'}`}>Bulan Ini</button>
           </div>
           <div className="flex gap-2">
             <label className="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-lg shadow transition">
@@ -223,38 +246,64 @@ export default function CaringLogPage() {
           </div>
         </div>
 
-        {/* Ringkasan Statistik & Grafik */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white rounded-xl shadow p-5 flex flex-col justify-center items-center">
-            <h3 className="font-bold text-gray-800 text-sm mb-4">Total Aktivitas Caring ({filterMode.replace('_', ' ')})</h3>
-            <div className="w-40 h-40 rounded-full border-8 border-amber-400 flex items-center justify-center">
+        {/* Baris 1: Ringkasan & Grafik Status */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Total KPI */}
+          <div className="bg-white rounded-xl shadow p-5 flex flex-col justify-center items-center border-t-4 border-[#E4002B]">
+            <h3 className="font-bold text-gray-800 text-sm mb-4">Total Caring ({filterMode.replace('_', ' ')})</h3>
+            <div className="w-32 h-32 rounded-full border-8 border-amber-400 flex items-center justify-center">
               <span className="text-4xl font-black text-slate-800">{filteredLogs.length}</span>
             </div>
             <p className="text-xs text-gray-500 mt-3">Log tercatat</p>
           </div>
 
-          <div className="bg-white rounded-xl shadow p-5">
+          {/* Grafik Distribusi Status (Progress Bars) */}
+          <div className="bg-white rounded-xl shadow p-5 border-t-4 border-indigo-500 md:col-span-2">
             <h3 className="font-bold text-gray-800 text-sm mb-4">Distribusi Status Caring</h3>
-            <div className="space-y-3">
-              {chartData.length === 0 ? (
+            <div className="space-y-4">
+              {statusChart.length === 0 ? (
                 <p className="text-xs text-gray-500">Belum ada data.</p>
               ) : (
-                chartData.slice(0, 5).map((d, i) => (
+                statusChart.slice(0, 5).map((d, i) => (
                   <div key={i}>
                     <div className="flex justify-between text-xs font-bold mb-1">
                       <span className="text-slate-700">{d.label}</span>
                       <span className="text-slate-900">{d.count} data</span>
                     </div>
-                    <div className="w-full bg-gray-100 h-3 rounded-full overflow-hidden">
+                    <div className="w-full bg-gray-100 h-4 rounded-full overflow-hidden">
                       <div 
-                        className="h-full bg-gradient-to-r from-amber-400 to-amber-600 rounded-full" 
-                        style={{ width: `${(d.count / maxChartVal) * 100}%` }}
+                        className={`h-full rounded-full ${statusColors[i % statusColors.length]}`} 
+                        style={{ width: `${(d.count / maxStatusVal) * 100}%` }}
                       ></div>
                     </div>
                   </div>
                 ))
               )}
             </div>
+          </div>
+        </div>
+
+        {/* Baris 2: Grafik Rekap Bulanan (Bar Chart) */}
+        <div className="bg-white rounded-xl shadow p-5 border-t-4 border-emerald-500">
+          <h3 className="font-bold text-gray-800 text-sm mb-6">Grafik Rekap Aktivitas Per Bulan (Total Keseluruhan)</h3>
+          <div className="h-48 flex items-end justify-start gap-4 border-b border-gray-200 pb-2 overflow-x-auto px-2">
+            {monthChart.length === 0 ? (
+              <p className="text-xs text-gray-500 m-auto">Belum ada data bulanan.</p>
+            ) : (
+              monthChart.map((d, i) => {
+                const heightPct = Math.max(10, (d.count / maxMonthVal) * 100);
+                return (
+                  <div key={i} className="flex flex-col items-center min-w-[60px]">
+                    <span className="text-xs font-black text-emerald-700 mb-1">{d.count}</span>
+                    <div 
+                      className="w-12 bg-gradient-to-t from-emerald-600 to-emerald-400 rounded-t-lg transition-all hover:from-emerald-700 hover:to-emerald-500 shadow-sm" 
+                      style={{ height: `${heightPct}%` }}
+                    ></div>
+                    <span className="text-[10px] font-bold text-gray-600 mt-2 whitespace-nowrap">{d.label}</span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -268,7 +317,7 @@ export default function CaringLogPage() {
                   <th className="p-3">SND / Layanan</th>
                   <th className="p-3">Nama Pelanggan</th>
                   <th className="p-3">Status</th>
-                  <th className="p-3">Frekuensi</th>
+                  <th className="p-3 text-center">Frekuensi</th>
                   <th className="p-3">VOC / Catatan</th>
                 </tr>
               </thead>
@@ -278,15 +327,15 @@ export default function CaringLogPage() {
                 ) : (
                   filteredLogs.map((log, idx) => (
                     <tr key={idx} className="border-b hover:bg-gray-50">
-                      <td className="p-3 font-mono">{log.tgl_caring}</td>
+                      <td className="p-3 font-semibold text-gray-800">{formatTanggal(log.tgl_caring)}</td>
                       <td className="p-3 font-mono font-bold text-slate-700">{log.snd}</td>
                       <td className="p-3 font-bold text-gray-800">{log.nama_ncli}</td>
                       <td className="p-3">
-                        <span className="bg-amber-100 text-amber-800 px-2 py-0.5 rounded text-[10px] font-bold">
+                        <span className="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-md text-[10px] font-bold">
                           {log.status_caring || '-'}
                         </span>
                       </td>
-                      <td className="p-3 font-bold text-center">{log.frekuensi}</td>
+                      <td className="p-3 font-bold text-center text-lg text-emerald-700">{log.frekuensi}</td>
                       <td className="p-3 text-gray-600 italic">"{log.voc || '-'}"</td>
                     </tr>
                   ))
