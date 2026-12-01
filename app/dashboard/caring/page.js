@@ -47,36 +47,87 @@ export default function CaringLogPage() {
         const bstr = evt.target.result;
         const wb = window.XLSX.read(bstr, { type: 'binary' });
         const ws = wb.Sheets[wb.SheetNames[0]];
-        const rawData = window.XLSX.utils.sheet_to_json(ws, { defval: '' });
+        
+        // Baca sebagai array mentah (baris dan kolom) tanpa asumsi header
+        const rawData = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-        // Mapping Header Excel (Fleksibel)
-        const items = rawData.map(row => {
-          // Konversi format tanggal Excel (jika angka) ke YYYY-MM-DD
-          let dateVal = row['TGL CARING'] || row['Tgl Caring'] || row['Tanggal'] || '';
+        // Filter baris kosong
+        const validRows = rawData.filter(row => row.length > 0 && String(row[0]).trim() !== '');
+
+        if (validRows.length === 0) {
+          alert('⚠️ File Excel kosong.');
+          e.target.value = '';
+          setIsLoading(false);
+          return;
+        }
+
+        // Cek apakah baris pertama adalah header (mengandung kata kunci SND/Nama/Tgl)
+        const firstRow = validRows[0].map(c => String(c).toLowerCase());
+        const isHeader = firstRow.some(c => c.includes('snd') || c.includes('nama') || c.includes('tgl') || c.includes('tanggal'));
+
+        // Mulai baca dari baris ke-2 jika ada header, atau baris ke-1 jika tidak ada
+        const dataRows = isHeader ? validRows.slice(1) : validRows;
+
+        // Proses Mapping
+        const items = dataRows.map(row => {
+          let dateVal = '';
+          let sndVal = '';
+          let namaVal = '';
+          let statusVal = '';
+          let freqVal = '1';
+          let vocVal = '';
+
+          // Jika ada header, kita petakan berdasarkan nama kolom (jika ada)
+          if (isHeader) {
+            const header = validRows[0];
+            row.forEach((val, idx) => {
+              const colName = String(header[idx]).toLowerCase();
+              if (colName.includes('tgl') || colName.includes('tanggal')) dateVal = val;
+              if (colName.includes('snd') || colName.includes('layanan')) sndVal = val;
+              if (colName.includes('nama')) namaVal = val;
+              if (colName.includes('status')) statusVal = val;
+              if (colName.includes('frekuensi') || colName.includes('frek')) freqVal = val;
+              if (colName.includes('voc') || colName.includes('catatan')) vocVal = val;
+            });
+          } else {
+            // Jika tidak ada header, baca berdasarkan urutan posisi kolom: Tgl, SND, Nama, Status, Frekuensi, VOC
+            dateVal = row[0] || '';
+            sndVal = row[1] || '';
+            namaVal = row[2] || '';
+            statusVal = row[3] || '';
+            freqVal = row[4] || '1';
+            vocVal = row[5] || '';
+          }
+
+          // Format Tanggal (Mengubah format Excel atau DD/MM/YYYY menjadi YYYY-MM-DD)
+          let finalDate = '';
           if (typeof dateVal === 'number') {
+            // Konversi serial date Excel
             const dateObj = new Date(Math.round((dateVal - 25569) * 86400 * 1000));
-            dateVal = dateObj.toISOString().split('T')[0];
+            finalDate = dateObj.toISOString().split('T')[0];
           } else if (dateVal) {
-            // Coba parse string DD/MM/YYYY atau format lain
-            const parts = String(dateVal).split(/[\/\-]/);
+            const parts = String(dateVal).trim().split(/[\/\-]/);
             if (parts.length === 3) {
-              if (parts[2].length === 4) dateVal = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-              else if (parts[0].length === 4) dateVal = `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+              if (parts[2].length === 4) finalDate = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+              else if (parts[0].length === 4) finalDate = `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
             }
           }
 
+          // Bersihkan frekuensi dari huruf (misal '3x' jadi 3)
+          const cleanFreq = parseInt(String(freqVal).replace(/\D/g, ''), 10) || 1;
+
           return {
-            snd: String(row['SND'] || row['Snd'] || row['Nomor Layanan'] || '').trim(),
-            nama_ncli: String(row['NAMA_NCLI'] || row['Nama'] || row['Nama Pelanggan'] || '').trim(),
-            tgl_caring: dateVal,
-            status_caring: String(row['STATUS CARING'] || row['Status'] || '').trim(),
-            frekuensi: parseInt(row['FREKUENSI'] || row['Frekuensi'] || 1, 10),
-            voc: String(row['VOC'] || row['Voc'] || '').trim(),
+            tgl_caring: finalDate,
+            snd: String(sndVal).trim(),
+            nama_ncli: String(namaVal).trim(),
+            status_caring: String(statusVal).trim(),
+            frekuensi: cleanFreq,
+            voc: String(vocVal).trim()
           };
         }).filter(i => i.snd && i.tgl_caring);
 
         if (items.length === 0) {
-          alert('⚠️ Format kolom tidak sesuai atau tanggal kosong. Pastikan ada kolom SND dan TGL CARING.');
+          alert('⚠️ Gagal membaca data. Pastikan format tanggal (DD/MM/YYYY) dan kolom SND/Nama terisi.');
           e.target.value = '';
           setIsLoading(false);
           return;
