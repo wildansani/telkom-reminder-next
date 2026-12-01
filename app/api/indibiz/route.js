@@ -22,7 +22,6 @@ export async function POST(request) {
     if (!userId) return NextResponse.json({ message: 'User ID tidak valid' }, { status: 400 });
 
     if (Array.isArray(body.items)) {
-      // 1. Filter ketat: pastikan nomor layanan minimal 6 karakter & nama tidak kosong
       const validRows = body.items.filter(item => {
         const snd = String(item.nomorLayanan || '').trim();
         const nama = String(item.namaPelanggan || '').trim();
@@ -31,7 +30,6 @@ export async function POST(request) {
 
       if (validRows.length === 0) return NextResponse.json({ message: 'Tidak ada data valid', count: 0 }, { status: 200 });
 
-      // 2. Susun kueri Bulk Insert
       const valuesSql = [];
       const params = [userId];
       let p = 2;
@@ -46,18 +44,18 @@ export async function POST(request) {
         params.push(snd, nama, wa, nominal);
       }
 
-      // 3. Eksekusi sekaligus
       const finalSql = `
         INSERT INTO indibiz_billing (user_id, nomor_layanan, nama_pelanggan, no_wa, nominal)
         VALUES ${valuesSql.join(', ')}
-        ON CONFLICT (user_id, nomor_layanan) DO NOTHING
+        ON CONFLICT (user_id, nomor_layanan) DO UPDATE SET
+          nama_pelanggan = EXCLUDED.nama_pelanggan,
+          no_wa = EXCLUDED.no_wa
       `;
 
       await sql.query(finalSql, params);
       return NextResponse.json({ message: 'Sukses', count: validRows.length }, { status: 201 });
     }
 
-    // Insert Manual
     const { nomorLayanan, namaPelanggan, noWa, nominal } = body;
     const inserted = await sql`
       INSERT INTO indibiz_billing (user_id, nomor_layanan, nama_pelanggan, no_wa, nominal)
@@ -66,7 +64,31 @@ export async function POST(request) {
     `;
     return NextResponse.json({ data: inserted[0] }, { status: 201 });
   } catch (error) {
-    console.error('POST error:', error);
+    return NextResponse.json({ message: error.message }, { status: 500 });
+  }
+}
+
+// INI FUNGSI YANG SEMPAT HILANG
+export async function PUT(request) {
+  try {
+    const body = await request.json();
+    const { id, nomorLayanan, namaPelanggan, noWa, nominal, statusChat } = body;
+    
+    if (!id) return NextResponse.json({ message: 'ID diperlukan' }, { status: 400 });
+
+    const updated = await sql`
+      UPDATE indibiz_billing SET 
+        nomor_layanan = ${String(nomorLayanan).trim()},
+        nama_pelanggan = ${String(namaPelanggan).toUpperCase().trim()},
+        no_wa = ${String(noWa || '').trim()},
+        nominal = ${Math.max(0, Math.round(Number(nominal) || 0))},
+        status_chat = ${statusChat || 'BELUM_CHAT'}
+      WHERE id = ${Number(id)} RETURNING *
+    `;
+    
+    return NextResponse.json({ data: updated[0] }, { status: 200 });
+  } catch (error) {
+    console.error('PUT error:', error);
     return NextResponse.json({ message: error.message }, { status: 500 });
   }
 }
