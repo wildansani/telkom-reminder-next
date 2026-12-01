@@ -22,32 +22,33 @@ export async function POST(request) {
     if (!userId) return NextResponse.json({ message: 'User ID tidak valid' }, { status: 400 });
 
     if (Array.isArray(body.items)) {
-      // Bulk insert dari Excel
       const validRows = body.items.filter(item => item.snd && item.tgl_caring);
       if (validRows.length === 0) return NextResponse.json({ message: 'Tidak ada data valid' }, { status: 200 });
 
-      const valuesSql = [];
-      const params = [userId];
-      let p = 2;
+      let successCount = 0;
       
+      // GUNAKAN LOOPING (Karena Neon tidak mendukung bulk insert manual seperti sql.query)
       for (const item of validRows) {
-        valuesSql.push(`($1, $${p++}, $${p++}, $${p++}, $${p++}, $${p++}, $${p++})`);
-        params.push(
-          String(item.snd).trim(), 
-          String(item.nama_ncli || '').trim(), 
-          item.tgl_caring, 
-          String(item.status_caring || '').trim(), 
-          Number(item.frekuensi) || 1,
-          String(item.voc || '').trim()
-        );
+        try {
+          await sql`
+            INSERT INTO caring_logs (user_id, snd, nama_ncli, tgl_caring, status_caring, frekuensi, voc)
+            VALUES (
+              ${userId}, 
+              ${String(item.snd).trim()}, 
+              ${String(item.nama_ncli || '').trim()}, 
+              ${item.tgl_caring}, 
+              ${String(item.status_caring || '').trim()}, 
+              ${Number(item.frekuensi) || 1},
+              ${String(item.voc || '').trim()}
+            )
+          `;
+          successCount++;
+        } catch (err) {
+          console.error('Gagal insert satu baris:', err.message);
+        }
       }
-
-      const finalSql = `
-        INSERT INTO caring_logs (user_id, snd, nama_ncli, tgl_caring, status_caring, frekuensi, voc)
-        VALUES ${valuesSql.join(', ')}
-      `;
-      await sql.query(finalSql, params);
-      return NextResponse.json({ message: 'Sukses', count: validRows.length }, { status: 201 });
+      
+      return NextResponse.json({ message: 'Sukses', count: successCount }, { status: 201 });
     }
 
     // Single Insert
