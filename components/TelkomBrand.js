@@ -17,7 +17,6 @@
           </span>
         </div>
         <p className={`text-[10px] font-semibold tracking-widest uppercase -mt-1 ${light ? 'text-red-100/80' : 'text-slate-400'}`}>
-          the world in your hand
         </p>
       </div>
     </div>
