@@ -215,8 +215,7 @@ export default function SuratTagihanPage() {
         {/* Kop Surat */}
         <div className="flex justify-end mb-4">
           <div className="text-right">
-            <img src="/logo-telkom.png" alt="Telkom Indonesia" className="h-14 ml-auto object-contain" onError={(e) => { e.target.style.display = 'none'; }} />
-            <p className="text-[9px] italic mt-1 font-serif text-gray-800">the world in your hand</p>
+            <img src="/logo-telkom.png" alt="Telkom Indonesia" className="h-20 ml-auto object-contain" onError={(e) => { e.target.style.display = 'none'; }} />
           </div>
         </div>
 
@@ -284,9 +283,13 @@ export default function SuratTagihanPage() {
               <p>Untuk informasi lebih lanjut dapat menghubungi pic : {namaPic} ({noPic}),</p>
               <p>Serta pembayaran lebih mudah dengan melakukan scan QR-Code disamping</p>
             </div>
-            {/* QR CODE ASLI */}
+            {/* QR CODE FINPAY */}
             <div className="bg-white">
-               <img src="/logo-telkom.png" alt="QR Code Pembayaran" className="w-20 h-20 object-contain" onError={(e) => { e.target.src = 'https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=QRCodeBelumDiupload'; }} />
+               <img 
+                 src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https%3A%2F%2Flive.finpay.id%2Fwidgetpg%2F001001%2Findibiz" 
+                 alt="QR Code Pembayaran Finpay" 
+                 className="w-[90px] h-[90px] object-contain" 
+               />
             </div>
           </div>
 
@@ -332,5 +335,6 @@ export default function SuratTagihanPage() {
     </div>
   );
 }
+
 
 
