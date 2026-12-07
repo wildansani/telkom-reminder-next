@@ -210,7 +210,7 @@ export default function SuratTagihanPage() {
       </div>
 
       {/* AREA CETAK (PRINT) */}
-      <div className="max-w-[210mm] mx-auto bg-white p-[20mm] shadow-lg border print:shadow-none print:border-none print:p-0 print:m-0 mt-6 text-black print-container">
+      <div className="max-w-[210mm] mx-auto bg-white p-[20mm] shadow-lg border print:shadow-none print:border-none print:p-0 print:m-0 mt-6 text-black print-container" style={{ fontFamily: '"Times New Roman", Times, serif' }}>
         
         {/* Kop Surat */}
         <div className="flex justify-end mb-4">
@@ -220,7 +220,7 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Header Surat */}
-        <div className="mb-6 font-serif text-[12px] leading-tight">
+        <div className="mb-6 text-[12.5px] leading-relaxed">
           <p>Nomor : {nomorSurat}</p>
           <p className="mb-4">Cirebon, {new Date(tanggalSurat).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
           
@@ -230,7 +230,7 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Isi Surat */}
-        <div className="font-serif text-[12px] leading-snug text-justify space-y-2">
+        <div className="text-[12.5px] leading-relaxed text-justify space-y-3">
           <p><span className="font-bold">Perihal : Penyelesaian Tunggakan Layanan Telkom dengan nomor {nomorLayanan || '[Nomor Layanan]'}</span></p>
 
           <p>
@@ -238,7 +238,7 @@ export default function SuratTagihanPage() {
           </p>
 
           {/* Tabel Tagihan */}
-          <table className="w-full border-collapse border border-black my-3 text-[11px] font-sans">
+          <table className="w-full border-collapse border border-black my-3 text-[12px]">
             <thead>
               <tr>
                 <th className="border border-black p-1 text-center font-bold w-1/3">Bulan Tagihan</th>
@@ -304,7 +304,7 @@ export default function SuratTagihanPage() {
 
         {/* Tanda Tangan Kiri Bawah */}
         <div className="mt-6 flex justify-start">
-          <div className="text-left font-serif text-[12px]">
+          <div className="text-left text-[12.5px]">
             <p className="font-bold mb-4">Hormat Kami,</p>
             
             {/* Area Tanda Tangan & Nama Overlap */}
@@ -345,6 +345,7 @@ export default function SuratTagihanPage() {
     </div>
   );
 }
+
 
 
 
