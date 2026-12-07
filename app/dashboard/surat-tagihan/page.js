@@ -303,25 +303,25 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Tanda Tangan Kiri Bawah */}
-        <div className="mt-8 flex justify-start">
+        <div className="mt-6 flex justify-start">
           <div className="text-left font-serif text-[12px]">
-            <p className="font-bold mb-6">Hormat Kami,</p>
+            <p className="font-bold mb-4">Hormat Kami,</p>
             
             {/* Area Tanda Tangan & Nama Overlap */}
-            <div className="relative w-48 h-16 flex flex-col justify-end">
-              {/* Nama & Jabatan di bawah */}
-              <div className="z-0">
-                <p className="font-bold underline">{namaGm}</p>
-                <p>{jabatanGm}</p>
+            <div className="relative w-56 pt-8 pb-2">
+              {/* Gambar Tanda Tangan di atas nama (Overlap) */}
+              <div className="absolute top-0 left-0 z-20 pointer-events-none mix-blend-multiply">
+                {ttdImage ? (
+                  <img src={ttdImage} alt="Tanda Tangan" className="h-24 object-contain -ml-4" />
+                ) : (
+                  <span className="font-['Brush_Script_MT',cursive] text-3xl text-gray-800 opacity-60 -rotate-12 block mt-2 ml-2">Ttd</span>
+                )}
               </div>
               
-              {/* Gambar Tanda Tangan di atas nama (Overlap) */}
-              <div className="absolute top-[-40px] left-2 z-10 pointer-events-none mix-blend-multiply">
-                {ttdImage ? (
-                  <img src={ttdImage} alt="Tanda Tangan" className="h-20 object-contain" />
-                ) : (
-                  <span className="font-['Brush_Script_MT',cursive] text-3xl text-gray-800 opacity-60 -rotate-12 block">Ttd</span>
-                )}
+              {/* Nama & Jabatan di bawah (diberi z-10 agar teks tetap terbaca) */}
+              <div className="relative z-10 pt-6">
+                <p className="font-bold underline">{namaGm}</p>
+                <p>{jabatanGm}</p>
               </div>
             </div>
             
@@ -345,6 +345,7 @@ export default function SuratTagihanPage() {
     </div>
   );
 }
+
 
 
 
