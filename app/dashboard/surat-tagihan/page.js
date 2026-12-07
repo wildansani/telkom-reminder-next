@@ -210,7 +210,7 @@ export default function SuratTagihanPage() {
       </div>
 
       {/* AREA CETAK (PRINT) */}
-      <div className="max-w-[210mm] mx-auto bg-white p-[20mm] shadow-lg border print:shadow-none print:border-none print:p-0 print:m-0 mt-6 text-black print-container" style={{ fontFamily: '"Times New Roman", Times, serif' }}>
+      <div className="max-w-[210mm] mx-auto bg-white p-[20mm] shadow-lg border print:shadow-none print:border-none print:p-[10mm] print:m-0 mt-4 text-black print-container print:h-[297mm] print:overflow-hidden" style={{ fontFamily: '"Times New Roman", Times, serif' }}>
         
         {/* Kop Surat */}
         <div className="flex justify-end mb-4">
@@ -220,7 +220,7 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Header Surat */}
-        <div className="mb-6 text-[12.5px] leading-relaxed">
+        <div className="mb-4 text-[12px] leading-snug">
           <p>Nomor : {nomorSurat}</p>
           <p className="mb-4">Cirebon, {new Date(tanggalSurat).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
           
@@ -230,7 +230,7 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Isi Surat */}
-        <div className="text-[12.5px] leading-relaxed text-justify space-y-3">
+        <div className="text-[11.5px] leading-snug text-justify space-y-2">
           <p><span className="font-bold">Perihal : Penyelesaian Tunggakan Layanan Telkom dengan nomor {nomorLayanan || '[Nomor Layanan]'}</span></p>
 
           <p>
@@ -238,7 +238,7 @@ export default function SuratTagihanPage() {
           </p>
 
           {/* Tabel Tagihan */}
-          <table className="w-full border-collapse border border-black my-3 text-[12px]">
+          <table className="w-full border-collapse border border-black my-2 text-[11px]">
             <thead>
               <tr>
                 <th className="border border-black p-1 text-center font-bold w-1/3">Bulan Tagihan</th>
@@ -303,23 +303,23 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Tanda Tangan Kiri Bawah */}
-        <div className="mt-6 flex justify-start">
+        <div className="mt-4 flex justify-start">
           <div className="text-left text-[12.5px]">
-            <p className="font-bold mb-4">Hormat Kami,</p>
+            <p className="font-bold mb-2">Hormat Kami,</p>
             
             {/* Area Tanda Tangan & Nama Overlap */}
-            <div className="relative w-56 pt-8 pb-2">
+            <div className="relative w-56 pt-4 pb-0">
               {/* Gambar Tanda Tangan di atas nama (Overlap) */}
-              <div className="absolute top-0 left-0 z-20 pointer-events-none mix-blend-multiply">
+              <div className="absolute top-[-10px] left-0 z-20 pointer-events-none mix-blend-multiply">
                 {ttdImage ? (
-                  <img src={ttdImage} alt="Tanda Tangan" className="h-24 object-contain -ml-4" />
+                  <img src={ttdImage} alt="Tanda Tangan" className="h-20 object-contain -ml-4" />
                 ) : (
                   <span className="font-['Brush_Script_MT',cursive] text-3xl text-gray-800 opacity-60 -rotate-12 block mt-2 ml-2">Ttd</span>
                 )}
               </div>
               
               {/* Nama & Jabatan di bawah (diberi z-10 agar teks tetap terbaca) */}
-              <div className="relative z-10 pt-6">
+              <div className="relative z-10 pt-4">
                 <p className="font-bold underline">{namaGm}</p>
                 <p>{jabatanGm}</p>
               </div>
@@ -345,6 +345,7 @@ export default function SuratTagihanPage() {
     </div>
   );
 }
+
 
 
 
