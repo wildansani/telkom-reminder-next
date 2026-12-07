@@ -303,18 +303,28 @@ export default function SuratTagihanPage() {
         </div>
 
         {/* Tanda Tangan Kiri Bawah */}
-        <div className="mt-6 flex justify-start">
+        <div className="mt-8 flex justify-start">
           <div className="text-left font-serif text-[12px]">
-            <p className="font-bold">Hormat Kami,</p>
-            <div className="h-14 flex items-center">
-              {ttdImage ? (
-                <img src={ttdImage} alt="Tanda Tangan" className="h-14 object-contain" />
-              ) : (
-                <span className="font-['Brush_Script_MT',cursive] text-2xl text-gray-800 opacity-80">Ttd</span>
-              )}
+            <p className="font-bold mb-6">Hormat Kami,</p>
+            
+            {/* Area Tanda Tangan & Nama Overlap */}
+            <div className="relative w-48 h-16 flex flex-col justify-end">
+              {/* Nama & Jabatan di bawah */}
+              <div className="z-0">
+                <p className="font-bold underline">{namaGm}</p>
+                <p>{jabatanGm}</p>
+              </div>
+              
+              {/* Gambar Tanda Tangan di atas nama (Overlap) */}
+              <div className="absolute top-[-40px] left-2 z-10 pointer-events-none mix-blend-multiply">
+                {ttdImage ? (
+                  <img src={ttdImage} alt="Tanda Tangan" className="h-20 object-contain" />
+                ) : (
+                  <span className="font-['Brush_Script_MT',cursive] text-3xl text-gray-800 opacity-60 -rotate-12 block">Ttd</span>
+                )}
+              </div>
             </div>
-            <p className="font-bold underline mt-1">{namaGm}</p>
-            <p>{jabatanGm}</p>
+            
           </div>
         </div>
 
@@ -335,6 +345,7 @@ export default function SuratTagihanPage() {
     </div>
   );
 }
+
 
 
 
