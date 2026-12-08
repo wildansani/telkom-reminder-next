@@ -8,7 +8,7 @@ export async function GET(request) {
   if (!userId) return NextResponse.json({ message: 'User ID diperlukan' }, { status: 400 });
 
   try {
-    const data = await sql`SELECT * FROM caring_logs WHERE user_id = ${Number(userId)} ORDER BY tgl_caring DESC`;
+    const data = await sql`SELECT * FROM daily_caring_reports WHERE user_id = ${Number(userId)} ORDER BY tgl_report DESC LIMIT 50`;
     return NextResponse.json({ data }, { status: 200 });
   } catch (error) {
     return NextResponse.json({ message: error.message }, { status: 500 });
@@ -21,42 +21,20 @@ export async function POST(request) {
     const userId = Number(body.userId);
     if (!userId) return NextResponse.json({ message: 'User ID tidak valid' }, { status: 400 });
 
-    if (Array.isArray(body.items)) {
-      const validRows = body.items.filter(item => item.snd && item.tgl_caring);
-      if (validRows.length === 0) return NextResponse.json({ message: 'Tidak ada data valid' }, { status: 200 });
-
-      let successCount = 0;
-      
-      // GUNAKAN LOOPING (Karena Neon tidak mendukung bulk insert manual seperti sql.query)
-      for (const item of validRows) {
-        try {
-          await sql`
-            INSERT INTO caring_logs (user_id, snd, nama_ncli, tgl_caring, status_caring, frekuensi, voc)
-            VALUES (
-              ${userId}, 
-              ${String(item.snd).trim()}, 
-              ${String(item.nama_ncli || '').trim()}, 
-              ${item.tgl_caring}, 
-              ${String(item.status_caring || '').trim()}, 
-              ${Number(item.frekuensi) || 1},
-              ${String(item.voc || '').trim()}
-            )
-          `;
-          successCount++;
-        } catch (err) {
-          console.error('Gagal insert satu baris:', err.message);
-        }
-      }
-      
-      return NextResponse.json({ message: 'Sukses', count: successCount }, { status: 201 });
-    }
-
-    // Single Insert
-    const { snd, nama_ncli, tgl_caring, status_caring, frekuensi, voc } = body;
+    const d = body.data;
+    
     const inserted = await sql`
-      INSERT INTO caring_logs (user_id, snd, nama_ncli, tgl_caring, status_caring, frekuensi, voc)
-      VALUES (${userId}, ${snd}, ${nama_ncli}, ${tgl_caring}, ${status_caring}, ${frekuensi}, ${voc})
-      RETURNING *
+      INSERT INTO daily_caring_reports (
+        user_id, nama_pic, tgl_report, total_konfirmasi, hasil_caring_ulang, 
+        not_contacted, contacted, reject, tagihan_melonjak, kendala_keuangan, 
+        sudah_minta_cabut, tidak_merasa_pasang, janji_bayar, tidak_ada_cp, 
+        sudah_bayar, caring_by_wa
+      ) VALUES (
+        ${userId}, ${d.nama_pic}, ${d.tgl_report}, ${d.total_konfirmasi}, ${d.hasil_caring_ulang},
+        ${d.not_contacted}, ${d.contacted}, ${d.reject}, ${d.tagihan_melonjak}, ${d.kendala_keuangan},
+        ${d.sudah_minta_cabut}, ${d.tidak_merasa_pasang}, ${d.janji_bayar}, ${d.tidak_ada_cp},
+        ${d.sudah_bayar}, ${d.caring_by_wa}
+      ) RETURNING *
     `;
     return NextResponse.json({ data: inserted[0] }, { status: 201 });
   } catch (error) {
@@ -71,10 +49,10 @@ export async function DELETE(request) {
     const clearAllUserId = searchParams.get('clearAllUserId');
 
     if (clearAllUserId) {
-      await sql`DELETE FROM caring_logs WHERE user_id = ${Number(clearAllUserId)}`;
+      await sql`DELETE FROM daily_caring_reports WHERE user_id = ${Number(clearAllUserId)}`;
       return NextResponse.json({ message: 'Dikosongkan' }, { status: 200 });
     }
-    await sql`DELETE FROM caring_logs WHERE id = ${Number(id)}`;
+    await sql`DELETE FROM daily_caring_reports WHERE id = ${Number(id)}`;
     return NextResponse.json({ message: 'Dihapus' }, { status: 200 });
   } catch (error) {
     return NextResponse.json({ message: error.message }, { status: 500 });
