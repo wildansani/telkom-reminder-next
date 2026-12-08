@@ -39,7 +39,9 @@ export default function CaringReportPage() {
 
     try {
       const extractNum = (label) => {
-        const regex = new RegExp(`${label}\\s*:\\s*(\\d+)`, 'i');
+        // Escape karakter khusus dan longgarkan pencarian
+        const safeLabel = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`${safeLabel}.*?:\\s*(\\d+)`, 'i');
         const match = pasteText.match(regex);
         return match ? parseInt(match[1], 10) : 0;
       };
@@ -63,7 +65,7 @@ export default function CaringReportPage() {
         total_konfirmasi: extractNum('Total Konfirmasi'),
         hasil_caring_ulang: extractNum('Hasil Caring ulang'),
         not_contacted: extractNum('Not Contacted'),
-        contacted: extractNum('Contacted.*'),
+        contacted: extractNum('Contacted \\\\(Total Contacted\\\\)'),
         reject: extractNum('Terhubung namun di reject'),
         tagihan_melonjak: extractNum('Tagihan melonjak'),
         kendala_keuangan: extractNum('Kendala keuangan'),
@@ -72,7 +74,7 @@ export default function CaringReportPage() {
         janji_bayar: extractNum('Janji Bayar'),
         tidak_ada_cp: extractNum('Tidak ada CP'),
         sudah_bayar: extractNum('Sudah bayar'),
-        caring_by_wa: extractNum('Carring by WA|Caring by WA'),
+        caring_by_wa: extractNum('Carr?ing by WA'),
       };
 
       const res = await fetch('/api/caring', {
@@ -256,3 +258,4 @@ export default function CaringReportPage() {
     </div>
   );
 }
+
