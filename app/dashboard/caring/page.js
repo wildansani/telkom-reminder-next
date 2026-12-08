@@ -47,8 +47,10 @@ export default function CaringReportPage() {
 
     try {
       const extractNum = (label) => {
+        // Hapus karakter khusus dari label
         const safeLabel = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const regex = new RegExp(`${safeLabel}.*?:\\s*(\\d+)`, 'i');
+        // RegEx mencari label, boleh ada spasi/karakter apapun sebelum titik dua, lalu ambil angkanya
+        const regex = new RegExp(`${safeLabel}[\\s\\S]*?:\\s*(\\d+)`, 'i');
         const match = pasteText.match(regex);
         return match ? parseInt(match[1], 10) : 0;
       };
@@ -72,7 +74,7 @@ export default function CaringReportPage() {
         total_konfirmasi: extractNum('Total Konfirmasi'),
         hasil_caring_ulang: extractNum('Hasil Caring ulang'),
         not_contacted: extractNum('Not Contacted'),
-        contacted: extractNum('Contacted \\(Total Contacted\\)'),
+        contacted: extractNum('Contacted'),
         reject: extractNum('Terhubung namun di reject'),
         tagihan_melonjak: extractNum('Tagihan melonjak'),
         kendala_keuangan: extractNum('Kendala keuangan'),
@@ -81,7 +83,7 @@ export default function CaringReportPage() {
         janji_bayar: extractNum('Janji Bayar'),
         tidak_ada_cp: extractNum('Tidak ada CP'),
         sudah_bayar: extractNum('Sudah bayar'),
-        caring_by_wa: extractNum('Carr?ing by WA'),
+        caring_by_wa: extractNum('Car+ing by WA'),
       };
 
       const res = await fetch('/api/caring', {
@@ -228,19 +230,22 @@ export default function CaringReportPage() {
                 barChartData.map((d, i) => {
                   const hTotal = Math.max(10, (d.total_konfirmasi / maxBar) * 100);
                   const hUlang = Math.max(10, (d.hasil_caring_ulang / maxBar) * 100);
+                  const dateObj = new Date(d.tgl_report);
+                  const dateLabel = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
+                  
                   return (
-                    <div key={i} className="flex flex-col items-center min-w-[50px] group relative cursor-pointer">
+                    <div key={i} className="flex flex-col items-center min-w-[40px] group relative cursor-pointer pt-6">
                       {/* Tooltip */}
-                      <div className="absolute -top-10 bg-slate-800 text-white text-[10px] p-2 rounded opacity-0 group-hover:opacity-100 transition pointer-events-none z-10 w-24 text-center">
+                      <div className="absolute -top-8 bg-slate-800 text-white text-[10px] p-2 rounded opacity-0 group-hover:opacity-100 transition pointer-events-none z-10 w-24 text-center shadow-lg">
                         Total: {d.total_konfirmasi} <br/> Ulang: {d.hasil_caring_ulang}
                       </div>
                       
-                      <div className="flex items-end gap-1 w-full justify-center">
-                        <div className="w-4 bg-blue-500 rounded-t-sm" style={{ height: `${hTotal}%` }}></div>
-                        <div className="w-4 bg-emerald-400 rounded-t-sm" style={{ height: `${hUlang}%` }}></div>
+                      <div className="flex items-end gap-1 w-full justify-center h-40">
+                        <div className="w-5 bg-blue-500 rounded-t-sm transition-all hover:bg-blue-600" style={{ height: `${hTotal}%` }}></div>
+                        <div className="w-5 bg-emerald-400 rounded-t-sm transition-all hover:bg-emerald-500" style={{ height: `${hUlang}%` }}></div>
                       </div>
-                      <span className="text-[9px] font-bold text-gray-500 mt-2 whitespace-nowrap rotate-45 origin-top-left">
-                        {d.tgl_report.substring(5)}
+                      <span className="text-[10px] font-bold text-slate-600 mt-2 whitespace-nowrap">
+                        {dateLabel}
                       </span>
                     </div>
                   );
@@ -376,3 +381,4 @@ export default function CaringReportPage() {
     </div>
   );
 }
+
