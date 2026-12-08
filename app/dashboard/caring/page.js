@@ -204,10 +204,7 @@ export default function CaringReportPage() {
             <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Total Konfirmasi</p>
             <p className="text-3xl font-black mt-1">{aggregate.total}</p>
           </div>
-          <div className="bg-gradient-to-br from-emerald-500 to-emerald-700 text-white rounded-xl p-4 shadow-lg">
-            <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Caring by WA</p>
-            <p className="text-3xl font-black mt-1">{aggregate.caring_by_wa}</p>
-          </div>
+
           <div className="bg-gradient-to-br from-amber-500 to-amber-600 text-white rounded-xl p-4 shadow-lg">
             <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Janji Bayar</p>
             <p className="text-3xl font-black mt-1">{aggregate.janji_bayar}</p>
@@ -299,7 +296,7 @@ export default function CaringReportPage() {
               <Gauge value={selectedReport.not_contacted} max={selectedReport.total_konfirmasi} label="Not Contacted" color="#ef4444" />
               <Gauge value={selectedReport.contacted} max={selectedReport.total_konfirmasi} label="Contacted" color="#3b82f6" />
               <Gauge value={selectedReport.reject} max={selectedReport.total_konfirmasi} label="Reject" color="#8b5cf6" />
-              <Gauge value={selectedReport.caring_by_wa} max={selectedReport.total_konfirmasi} label="Caring by WA" color="#10b981" />
+
               <Gauge value={selectedReport.janji_bayar} max={selectedReport.total_konfirmasi} label="Janji Bayar" color="#f59e0b" />
               <Gauge value={selectedReport.sudah_bayar} max={selectedReport.total_konfirmasi} label="Sudah Bayar" color="#059669" />
               <Gauge value={selectedReport.tidak_ada_cp} max={selectedReport.total_konfirmasi} label="Tidak Ada CP" color="#64748b" />
@@ -321,13 +318,13 @@ export default function CaringReportPage() {
                   <th className="p-3">Nama PIC</th>
                   <th className="p-3 text-center">Total Konfirmasi</th>
                   <th className="p-3 text-center">Hasil Ulang</th>
-                  <th className="p-3 text-center">WA Blast</th>
+
                   <th className="p-3 text-center">Aksi</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredReports.length === 0 ? (
-                   <tr><td colSpan="6" className="text-center p-4 text-slate-500">Tidak ada data pada rentang tanggal ini.</td></tr>
+                   <tr><td colSpan="5" className="text-center p-4 text-slate-500">Tidak ada data pada rentang tanggal ini.</td></tr>
                 ) : filteredReports.map((r) => (
                   <tr 
                     key={r.id} 
@@ -338,7 +335,7 @@ export default function CaringReportPage() {
                     <td className="p-3 font-bold text-slate-800">{r.nama_pic}</td>
                     <td className="p-3 text-center font-bold text-blue-600">{r.total_konfirmasi}</td>
                     <td className="p-3 text-center font-bold text-emerald-600">{r.hasil_caring_ulang}</td>
-                    <td className="p-3 text-center font-bold text-amber-600">{r.caring_by_wa}</td>
+
                     <td className="p-3 text-center">
                       <button onClick={(e) => handleDelete(r.id, e)} className="text-red-500 hover:text-red-700 font-bold px-2 py-1 bg-red-50 rounded">Hapus</button>
                     </td>
@@ -381,4 +378,5 @@ export default function CaringReportPage() {
     </div>
   );
 }
+
 
