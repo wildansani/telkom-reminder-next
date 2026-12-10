@@ -205,6 +205,22 @@ export default function MainDashboardMenu() {
                 <span className="text-sm font-bold text-amber-300 group-hover:translate-x-1 transition-transform">➡️</span>
               </div>
             </Link>
+
+            {/* Modul 6: Visit Collection */}
+            <Link href="/dashboard/visit-collection" className="group bg-gradient-to-br from-[#1b365d] via-[#152843] to-slate-900 rounded-2xl shadow-lg hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 border border-white/15 overflow-hidden flex flex-col justify-between text-white">
+              <div className="p-6">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 text-white flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">📸</div>
+                  <span className="bg-emerald-400/25 border border-emerald-300/40 text-emerald-200 text-[10px] font-extrabold px-2.5 py-1 rounded-full">OCR Screenshot</span>
+                </div>
+                <h3 className="text-lg font-black text-white">Visit Collection</h3>
+                <p className="text-xs text-slate-300 mt-2 leading-relaxed">Update performansi visit collection per Datel &amp; Telda lewat foto screenshot (OCR) dengan pratinjau edit.</p>
+              </div>
+              <div className="bg-black/40 px-6 py-3.5 border-t border-white/10 flex justify-between items-center group-hover:bg-black/60 transition-colors">
+                <span className="text-xs font-bold text-white">Buka Modul</span>
+                <span className="text-sm font-bold text-amber-300 group-hover:translate-x-1 transition-transform">➡️</span>
+              </div>
+            </Link>
           </div>
         </div>
       </div>
