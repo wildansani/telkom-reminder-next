@@ -213,11 +213,9 @@ export default function VisitCollectionPage() {
     const lines = String(text || '').split(/\r?\n/);
     const parsed = [];
     let currentDatel = 'BANJAR';
-
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
-
       const lower = line.toLowerCase();
       if (
         lower.includes('update performansi') ||
@@ -227,11 +225,9 @@ export default function VisitCollectionPage() {
       ) {
         continue;
       }
-
       const tokens = line.split(/\s+/).filter(Boolean);
       const numericTokens = [];
       let splitIndex = tokens.length;
-
       for (let idx = tokens.length - 1; idx >= 0; idx--) {
         const tok = tokens[idx];
         if (idx === tokens.length - 1 && tok.endsWith('%')) {
@@ -242,7 +238,6 @@ export default function VisitCollectionPage() {
           .replace(/[Oo]/g, '0')
           .replace(/[Il|]/g, '1')
           .replace(/[^0-9]/g, '');
-
         if (normalizedNum.length > 0 && normalizedNum.length <= 4) {
           numericTokens.unshift(parseInt(normalizedNum, 10) || 0);
           splitIndex = idx;
@@ -250,46 +245,44 @@ export default function VisitCollectionPage() {
           break;
         }
       }
-
       const prefixText = tokens.slice(0, splitIndex).join(' ').trim();
       const matchedKnownDatel = fuzzyMatchDatel(prefixText) || fuzzyMatchDatel(line);
-
-      if (matchedKnownDatel) {
+      if (matchedKnownDatel && numericTokens.length <= 6) {
         currentDatel = matchedKnownDatel;
         continue;
       }
-
       if (numericTokens.length === 0) {
         if (prefixText.length >= 3 && prefixText.length <= 25) {
           currentDatel = normalizeDatel(prefixText);
         }
         continue;
       }
-
-      if (numericTokens.length >= 5) {
-        const lastFive = numericTokens.slice(-5);
-        const extraLeadingNums = numericTokens.slice(0, -5);
+      if (numericTokens.length >= 3) {
+        const takeCount = Math.min(5, numericTokens.length);
+        const tailNums = numericTokens.slice(-takeCount);
+        // Pad ke 5 kolom [pickup, dikunjungi, bertemu, janji_bayar, lunas] jika OCR kehilangan 1-2 angka
+        const fiveCols =
+          takeCount === 5
+            ? tailNums
+            : [...Array(5 - takeCount).fill(0), ...tailNums];
+        const extraLeadingNums = numericTokens.slice(0, -takeCount);
         const namaParts = [...tokens.slice(0, splitIndex), ...extraLeadingNums.map(String)];
         const namaTelda = cleanTeldaName(namaParts.join(' '));
-
         if (namaTelda && !/^\d+$/.test(namaTelda)) {
           parsed.push({
             datel: currentDatel,
             nama_telda: namaTelda,
-            pickup: lastFive[0],
-            dikunjungi: lastFive[1],
-            bertemu: lastFive[2],
-            janji_bayar: lastFive[3],
-            lunas: lastFive[4],
+            pickup: fiveCols[0],
+            dikunjungi: fiveCols[1],
+            bertemu: fiveCols[2],
+            janji_bayar: fiveCols[3],
+            lunas: fiveCols[4],
           });
         }
       }
     }
-
     return parsed;
-  };
-
-  // Gabungkan 2 pass OCR (kontras standar vs kontras tinggi) agar baris yang terlewat di pass 1 bisa terambil
+  };  // Gabungkan 2 pass OCR (kontras standar vs kontras tinggi) agar baris yang terlewat di pass 1 bisa terambil
   const mergeMultiPassItems = (primaryList, secondaryList) => {
     const merged = [...primaryList];
     const seenKeys = new Set(
@@ -839,3 +832,4 @@ export default function VisitCollectionPage() {
     </div>
   );
 }
+
