@@ -126,15 +126,44 @@ export default function VisitCollectionPage() {
     return `${Math.round((l / 5) * 100)}%`;
   };
 
+  function fuzzyMatchDatel(str) {
+    const up = String(str || '').toUpperCase().replace(/[^A-Z]/g, '');
+    if (!up) return null;
+    for (const d of KNOWN_DATELS) {
+      if (up.includes(d)) return d;
+    }
+    // Toleransi typo OCR umum pada nama Datel Witel Priangan Timur
+    if (up.includes('BANJ')) return 'BANJAR';
+    if (up.includes('CIREB')) return 'CIREBON';
+    if (up.includes('GARU')) return 'GARUT';
+    if (up.includes('INDRAM')) return 'INDRAMAYU';
+    if (up.includes('KUNING')) return 'KUNINGAN';
+    if (up.includes('MAJAL')) return 'MAJALENGKA';
+    if (up.includes('SINGAP')) return 'SINGAPARNA';
+    if (up.includes('TASIK')) return 'TASIKMALAYA';
+    return null;
+  }
+  function cleanTeldaName(rawName) {
+    const tokens = String(rawName || '')
+      .replace(/[|~^*_+=<>[\]{}\\]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+    // Buang token angka berdiri sendiri yang sering muncul sebagai noise OCR di nama
+    const filtered = tokens.filter((tok, i) => {
+      const isPureNum = /^[0-9OoIl|]+$/.test(tok);
+      if (!isPureNum) return true;
+      // Pertahankan hanya jika memang bagian tengah nama (bukan token terakhir/tunggal)
+      return i > 0 && i < tokens.length - 1;
+    });
+    return filtered.join(' ').replace(/\s+/g, ' ').trim();
+  }
   const parseOcrLinesToItems = (text) => {
     const lines = String(text || '').split(/\r?\n/);
     const parsed = [];
     let currentDatel = 'BANJAR';
-
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
-
       const lower = line.toLowerCase();
       if (
         lower.includes('update performansi') ||
@@ -144,11 +173,9 @@ export default function VisitCollectionPage() {
       ) {
         continue;
       }
-
       const tokens = line.split(/\s+/).filter(Boolean);
       const numericTokens = [];
       let splitIndex = tokens.length;
-
       for (let idx = tokens.length - 1; idx >= 0; idx--) {
         const tok = tokens[idx];
         if (idx === tokens.length - 1 && tok.endsWith('%')) {
@@ -159,7 +186,6 @@ export default function VisitCollectionPage() {
           .replace(/[Oo]/g, '0')
           .replace(/[Il|]/g, '1')
           .replace(/[^0-9]/g, '');
-
         if (normalizedNum.length > 0 && normalizedNum.length <= 4) {
           numericTokens.unshift(parseInt(normalizedNum, 10) || 0);
           splitIndex = idx;
@@ -167,29 +193,24 @@ export default function VisitCollectionPage() {
           break;
         }
       }
-
       const prefixText = tokens.slice(0, splitIndex).join(' ').trim();
-      const matchedKnownDatel = KNOWN_DATELS.find((d) => prefixText.toUpperCase().includes(d));
-
+      const matchedKnownDatel = fuzzyMatchDatel(prefixText) || fuzzyMatchDatel(line);
+      // Jika baris adalah header/ringkasan DATEL (misal "TASIKMALAYA 19 15 14 0 6 120%")
       if (matchedKnownDatel) {
         currentDatel = matchedKnownDatel;
         continue;
       }
-
       if (numericTokens.length === 0) {
         if (prefixText.length >= 3 && prefixText.length <= 25) {
           currentDatel = normalizeDatel(prefixText);
         }
         continue;
       }
-
       if (numericTokens.length >= 5) {
         const lastFive = numericTokens.slice(-5);
         const extraLeadingNums = numericTokens.slice(0, -5);
         const namaParts = [...tokens.slice(0, splitIndex), ...extraLeadingNums.map(String)];
-        const namaTelda = namaParts.join(' ').replace(/\s+/g, ' ').trim();
-
-        // Abaikan baris yang namanya hanya angka saja (misal sisa angka "1" dari OCR)
+        const namaTelda = cleanTeldaName(namaParts.join(' '));
         if (namaTelda && !/^\d+$/.test(namaTelda)) {
           parsed.push({
             datel: currentDatel,
@@ -203,66 +224,43 @@ export default function VisitCollectionPage() {
         }
       }
     }
-
     return parsed;
   };
-
-  const resetModalDraft = () => {
-    setPreviewSrc((prev) => {
-      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
-      return '';
-    });
-    setRawOcrText('');
-    setDraftItems([]);
-  };
-  const openModalForSession = (sesiPreset = 'Pagi') => {
-    resetModalDraft();
-    setTanggalInput(selectedTanggal || new Date().toISOString().slice(0, 10));
-    setSesiInput(sesiPreset);
-    setShowModal(true);
-  };
-
   const handleImageChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
     if (previewSrc && previewSrc.startsWith('blob:')) {
       URL.revokeObjectURL(previewSrc);
     }
     setPreviewSrc(URL.createObjectURL(file));
-
     setOcrLoading(true);
     setOcrProgress(0);
     setStatusMsg('');
-
     try {
       const result = await recognize(file, 'eng', {
+        tessedit_pageseg_mode: '6',
         logger: (m) => {
           if (m.status === 'recognizing text' && typeof m.progress === 'number') {
             setOcrProgress(Math.round(m.progress * 100));
           }
         },
       });
-
       const text = result?.data?.text || '';
       setRawOcrText(text);
       const items = parseOcrLinesToItems(text);
       setDraftItems(items);
-
       if (items.length === 0) {
-        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek hasil teks OCR di bawah atau tambah baris manual.');
+        setStatusMsg('?? Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek teks OCR di bawah atau tambah baris manual.');
       } else {
-        setStatusMsg(`✅ OCR selesai mendeteksi ${items.length} baris untuk ${formatTanggalIndo(tanggalInput)} (${sesiInput}).`);
+        setStatusMsg(? OCR selesai mendeteksi  baris untuk  ().);
       }
     } catch (err) {
-      alert('❌ Gagal memproses gambar OCR: ' + (err?.message || err));
+      alert('? Gagal memproses gambar OCR: ' + (err?.message || err));
     } finally {
       setOcrLoading(false);
       e.target.value = '';
     }
-  };
-
-  const handleReParseRawText = () => {
+  };  const handleReParseRawText = () => {
     setDraftItems(parseOcrLinesToItems(rawOcrText));
   };
 
@@ -909,4 +907,5 @@ export default function VisitCollectionPage() {
     </div>
   );
 }
+
 
