@@ -16,6 +16,29 @@ const KNOWN_DATELS = [
   'TASIKMALAYA',
 ];
 
+const DEFAULT_TEMPLATE_ITEMS = [
+  { datel: 'BANJAR', nama_telda: 'Fajar Ramdhani Ishak', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'BANJAR', nama_telda: 'Nurhayati', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'BANJAR', nama_telda: 'Yessa Lorenza', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'CIREBON', nama_telda: 'Soni Yuniar', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'CIREBON', nama_telda: 'Ayu Nofikasari Zulkifli', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'CIREBON', nama_telda: 'Fitria', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'GARUT', nama_telda: 'Ahmad Ali Subarkah', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'INDRAMAYU', nama_telda: 'Shokikah', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'KUNINGAN', nama_telda: 'Muhammad Salman Al Faris', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'MAJALENGKA', nama_telda: 'Pipit Fitriani', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'MAJALENGKA', nama_telda: 'Mohamad allan sadat', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'MAJALENGKA', nama_telda: 'Dea Raudhah Jannah Sudrajat', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'MAJALENGKA', nama_telda: 'Nina rosana', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'MAJALENGKA', nama_telda: 'Fahry Muhammad Alghifari', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'SINGAPARNA', nama_telda: 'Aris Kurniawan', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'TASIKMALAYA', nama_telda: 'Wahyu Mulyadi', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'TASIKMALAYA', nama_telda: 'Agnes Prawesti Puspa Lestari', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'TASIKMALAYA', nama_telda: 'Merin Meriani', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'TASIKMALAYA', nama_telda: 'Yulyanti', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+  { datel: 'TASIKMALAYA', nama_telda: 'Feri Oktapani Kristian', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
+];
+
 const toInt = (v) => Math.max(0, parseInt(String(v ?? 0).replace(/\D/g, ''), 10) || 0);
 
 function normalizeDateKey(val) {
@@ -36,13 +59,78 @@ function formatTanggalIndo(dateKey) {
   });
 }
 
-function normalizeDatel(raw) {
-  const up = String(raw || '').toUpperCase();
+function fuzzyMatchDatel(str) {
+  const up = String(str || '').toUpperCase().replace(/[^A-Z]/g, '');
+  if (!up) return null;
   for (const d of KNOWN_DATELS) {
     if (up.includes(d)) return d;
   }
-  const cleaned = up.replace(/[^A-Z\s]/g, '').replace(/\s+/g, ' ').trim();
-  return cleaned || 'LAINNYA';
+  if (up.includes('BANJ')) return 'BANJAR';
+  if (up.includes('CIREB')) return 'CIREBON';
+  if (up.includes('GARU')) return 'GARUT';
+  if (up.includes('INDRAM')) return 'INDRAMAYU';
+  if (up.includes('KUNING')) return 'KUNINGAN';
+  if (up.includes('MAJAL')) return 'MAJALENGKA';
+  if (up.includes('SINGAP')) return 'SINGAPARNA';
+  if (up.includes('TASIK')) return 'TASIKMALAYA';
+  return null;
+}
+
+function normalizeDatel(raw) {
+  return fuzzyMatchDatel(raw) || String(raw || '').toUpperCase().replace(/[^A-Z\s]/g, '').replace(/\s+/g, ' ').trim() || 'LAINNYA';
+}
+
+function cleanTeldaName(rawName) {
+  const tokens = String(rawName || '')
+    .replace(/[|~`^*_+=<>[\]{}\\]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const filtered = tokens.filter((tok, i) => {
+    const isPureNum = /^[0-9OoIl|]+$/.test(tok);
+    if (!isPureNum) return true;
+    return i > 0 && i < tokens.length - 1;
+  });
+
+  return filtered.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+// Upscale gambar 2x dengan kontras ringan di canvas agar angka/huruf kecil pada screenshot lebih terbaca
+async function upscaleImageForOcr(file) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const scale = img.width < 1600 ? 2 : 1.5;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          resolve(file);
+          return;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.filter = 'contrast(1.25) brightness(1.04)';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(url);
+          resolve(blob || file);
+        }, 'image/png');
+      } catch {
+        URL.revokeObjectURL(url);
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(file);
+    };
+    img.src = url;
+  });
 }
 
 export default function VisitCollectionPage() {
@@ -50,16 +138,14 @@ export default function VisitCollectionPage() {
   const [user, setUser] = useState(null);
   const [allRows, setAllRows] = useState([]);
 
-  // Snapshot aktif yang sedang ditampilkan di tabel
   const [selectedTanggal, setSelectedTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedSesi, setSelectedSesi] = useState('Pagi');
 
-  // Form upload / metadata
   const [tanggalInput, setTanggalInput] = useState(() => new Date().toISOString().slice(0, 10));
   const [sesiInput, setSesiInput] = useState('Pagi');
   const [periode, setPeriode] = useState('November 2026');
-  const [posisiInfo, setPosisiInfo] = useState('Witel Priangan Timur • Posisi 20 November 2026, jam 16.25');
-  const [achMode, setAchMode] = useState('target5'); // 'target5' | 'pickup'
+  const [posisiInfo, setPosisiInfo] = useState('Witel Priangan Timur • Posisi 24 November 2026');
+  const [achMode, setAchMode] = useState('target5');
 
   const [showModal, setShowModal] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -126,44 +212,31 @@ export default function VisitCollectionPage() {
     return `${Math.round((l / 5) * 100)}%`;
   };
 
-  function fuzzyMatchDatel(str) {
-    const up = String(str || '').toUpperCase().replace(/[^A-Z]/g, '');
-    if (!up) return null;
-    for (const d of KNOWN_DATELS) {
-      if (up.includes(d)) return d;
-    }
-    // Toleransi typo OCR umum pada nama Datel Witel Priangan Timur
-    if (up.includes('BANJ')) return 'BANJAR';
-    if (up.includes('CIREB')) return 'CIREBON';
-    if (up.includes('GARU')) return 'GARUT';
-    if (up.includes('INDRAM')) return 'INDRAMAYU';
-    if (up.includes('KUNING')) return 'KUNINGAN';
-    if (up.includes('MAJAL')) return 'MAJALENGKA';
-    if (up.includes('SINGAP')) return 'SINGAPARNA';
-    if (up.includes('TASIK')) return 'TASIKMALAYA';
-    return null;
-  }
-  function cleanTeldaName(rawName) {
-    const tokens = String(rawName || '')
-      .replace(/[|~^*_+=<>[\]{}\\]/g, ' ')
-      .split(/\s+/)
-      .filter(Boolean);
-    // Buang token angka berdiri sendiri yang sering muncul sebagai noise OCR di nama
-    const filtered = tokens.filter((tok, i) => {
-      const isPureNum = /^[0-9OoIl|]+$/.test(tok);
-      if (!isPureNum) return true;
-      // Pertahankan hanya jika memang bagian tengah nama (bukan token terakhir/tunggal)
-      return i > 0 && i < tokens.length - 1;
+  const resetModalDraft = () => {
+    setPreviewSrc((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
     });
-    return filtered.join(' ').replace(/\s+/g, ' ').trim();
-  }
+    setRawOcrText('');
+    setDraftItems([]);
+  };
+
+  const openModalForSession = (sesiPreset = 'Pagi') => {
+    resetModalDraft();
+    setTanggalInput(selectedTanggal || new Date().toISOString().slice(0, 10));
+    setSesiInput(sesiPreset);
+    setShowModal(true);
+  };
+
   const parseOcrLinesToItems = (text) => {
     const lines = String(text || '').split(/\r?\n/);
     const parsed = [];
     let currentDatel = 'BANJAR';
+
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
+
       const lower = line.toLowerCase();
       if (
         lower.includes('update performansi') ||
@@ -173,9 +246,11 @@ export default function VisitCollectionPage() {
       ) {
         continue;
       }
+
       const tokens = line.split(/\s+/).filter(Boolean);
       const numericTokens = [];
       let splitIndex = tokens.length;
+
       for (let idx = tokens.length - 1; idx >= 0; idx--) {
         const tok = tokens[idx];
         if (idx === tokens.length - 1 && tok.endsWith('%')) {
@@ -186,6 +261,7 @@ export default function VisitCollectionPage() {
           .replace(/[Oo]/g, '0')
           .replace(/[Il|]/g, '1')
           .replace(/[^0-9]/g, '');
+
         if (normalizedNum.length > 0 && normalizedNum.length <= 4) {
           numericTokens.unshift(parseInt(normalizedNum, 10) || 0);
           splitIndex = idx;
@@ -193,24 +269,28 @@ export default function VisitCollectionPage() {
           break;
         }
       }
+
       const prefixText = tokens.slice(0, splitIndex).join(' ').trim();
       const matchedKnownDatel = fuzzyMatchDatel(prefixText) || fuzzyMatchDatel(line);
-      // Jika baris adalah header/ringkasan DATEL (misal "TASIKMALAYA 19 15 14 0 6 120%")
+
       if (matchedKnownDatel) {
         currentDatel = matchedKnownDatel;
         continue;
       }
+
       if (numericTokens.length === 0) {
         if (prefixText.length >= 3 && prefixText.length <= 25) {
           currentDatel = normalizeDatel(prefixText);
         }
         continue;
       }
+
       if (numericTokens.length >= 5) {
         const lastFive = numericTokens.slice(-5);
         const extraLeadingNums = numericTokens.slice(0, -5);
         const namaParts = [...tokens.slice(0, splitIndex), ...extraLeadingNums.map(String)];
         const namaTelda = cleanTeldaName(namaParts.join(' '));
+
         if (namaTelda && !/^\d+$/.test(namaTelda)) {
           parsed.push({
             datel: currentDatel,
@@ -224,20 +304,26 @@ export default function VisitCollectionPage() {
         }
       }
     }
+
     return parsed;
   };
+
   const handleImageChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
     if (previewSrc && previewSrc.startsWith('blob:')) {
       URL.revokeObjectURL(previewSrc);
     }
     setPreviewSrc(URL.createObjectURL(file));
+
     setOcrLoading(true);
     setOcrProgress(0);
     setStatusMsg('');
+
     try {
-      const result = await recognize(file, 'eng', {
+      const processedInput = await upscaleImageForOcr(file);
+      const result = await recognize(processedInput, 'eng', {
         tessedit_pageseg_mode: '6',
         logger: (m) => {
           if (m.status === 'recognizing text' && typeof m.progress === 'number') {
@@ -245,23 +331,31 @@ export default function VisitCollectionPage() {
           }
         },
       });
+
       const text = result?.data?.text || '';
       setRawOcrText(text);
       const items = parseOcrLinesToItems(text);
       setDraftItems(items);
+
       if (items.length === 0) {
-        setStatusMsg('?? Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek teks OCR di bawah atau tambah baris manual.');
+        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek hasil teks OCR atau pakai Template Lengkap.');
       } else {
-        setStatusMsg(? OCR selesai mendeteksi  baris untuk  ().);
+        setStatusMsg(`✅ OCR selesai mendeteksi ${items.length} baris untuk ${formatTanggalIndo(tanggalInput)} (${sesiInput}). Periksa tabel pratinjau sebelum simpan.`);
       }
     } catch (err) {
-      alert('? Gagal memproses gambar OCR: ' + (err?.message || err));
+      alert('❌ Gagal memproses gambar OCR: ' + (err?.message || err));
     } finally {
       setOcrLoading(false);
       e.target.value = '';
     }
-  };  const handleReParseRawText = () => {
+  };
+
+  const handleReParseRawText = () => {
     setDraftItems(parseOcrLinesToItems(rawOcrText));
+  };
+
+  const applyFullTemplate = () => {
+    setDraftItems(DEFAULT_TEMPLATE_ITEMS.map((x) => ({ ...x })));
   };
 
   const updateDraftItem = (idx, field, value) => {
@@ -322,9 +416,8 @@ export default function VisitCollectionPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Gagal menyimpan data');
 
+      resetModalDraft();
       setShowModal(false);
-      setDraftItems([]);
-      setRawOcrText('');
       setStatusMsg(`✅ Tersimpan: ${formatTanggalIndo(tglSave)} • Sesi ${sesiSave} (${json.count || validItems.length} baris).`);
       await loadAllRows(user.id, tglSave, sesiSave);
     } catch (err) {
@@ -365,7 +458,6 @@ export default function VisitCollectionPage() {
 
   if (!user) return null;
 
-  // Bangun daftar tanggal unik (terbaru di atas) beserta status Pagi & Sore
   const dateMap = new Map();
   for (const r of allRows) {
     const dk = r.tanggal_key;
@@ -384,7 +476,6 @@ export default function VisitCollectionPage() {
 
   const dateList = [...dateMap.values()].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
 
-  // Baris yang tampil untuk (selectedTanggal, selectedSesi) yang sedang diklik
   const activeRows = allRows.filter(
     (r) => r.tanggal_key === selectedTanggal && r.sesi_label === selectedSesi
   );
@@ -478,7 +569,6 @@ export default function VisitCollectionPage() {
             </div>
           )}
 
-          {/* List Tanggal -> Klik Pagi atau Sore untuk memunculkan data */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
             <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
               <div>
@@ -564,7 +654,6 @@ export default function VisitCollectionPage() {
             </div>
           </div>
 
-          {/* Tabel Data Snapshot Aktif */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2 bg-white">
               <div>
@@ -667,7 +756,6 @@ export default function VisitCollectionPage() {
         </main>
       </div>
 
-      {/* Modal Upload Screenshot OCR per Tanggal & Sesi */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
@@ -675,7 +763,14 @@ export default function VisitCollectionPage() {
               <h2 className="text-sm font-bold">
                 Scan Screenshot OCR — {formatTanggalIndo(tanggalInput)} ({sesiInput})
               </h2>
-              <button type="button" onClick={() => { resetModalDraft(); setShowModal(false); }} className="text-white/80 hover:text-white">
+              <button
+                type="button"
+                onClick={() => {
+                  resetModalDraft();
+                  setShowModal(false);
+                }}
+                className="text-white/80 hover:text-white"
+              >
                 ✖
               </button>
             </div>
@@ -687,7 +782,10 @@ export default function VisitCollectionPage() {
                   <input
                     type="date"
                     value={tanggalInput}
-                    onChange={(e) => { resetModalDraft(); setTanggalInput(normalizeDateKey(e.target.value)); }}
+                    onChange={(e) => {
+                      resetModalDraft();
+                      setTanggalInput(normalizeDateKey(e.target.value));
+                    }}
                     className="w-full border rounded-lg p-2"
                   />
                 </div>
@@ -695,7 +793,10 @@ export default function VisitCollectionPage() {
                   <label className="block font-bold text-slate-700 mb-1">Sesi (Pagi / Sore)</label>
                   <select
                     value={sesiInput}
-                    onChange={(e) => { resetModalDraft(); setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi'); }}
+                    onChange={(e) => {
+                      resetModalDraft();
+                      setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi');
+                    }}
                     className="w-full border rounded-lg p-2 bg-white font-bold"
                   >
                     <option value="Pagi">☀️ Pagi</option>
@@ -751,17 +852,26 @@ export default function VisitCollectionPage() {
               )}
 
               <div className="border rounded-xl p-3 space-y-2">
-                <div className="flex justify-between items-center">
+                <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="font-bold text-slate-800">
-                    Hasil Terbaca ({draftItems.length} baris) — bisa dikoreksi sebelum disimpan:
+                    Hasil Terbaca ({draftItems.length} baris) — wajib periksa sebelum disimpan:
                   </span>
-                  <button
-                    type="button"
-                    onClick={addDraftItem}
-                    className="bg-slate-800 text-white font-bold px-3 py-1 rounded-lg text-[11px]"
-                  >
-                    + Tambah Baris
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={applyFullTemplate}
+                      className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1 rounded-lg text-[11px]"
+                    >
+                      Isi Template 20 TELDA
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addDraftItem}
+                      className="bg-slate-800 text-white font-bold px-3 py-1 rounded-lg text-[11px]"
+                    >
+                      + Tambah Baris
+                    </button>
+                  </div>
                 </div>
 
                 <div className="overflow-x-auto max-h-60 border rounded-lg">
@@ -782,7 +892,7 @@ export default function VisitCollectionPage() {
                       {draftItems.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="p-4 text-center text-slate-400">
-                            Upload foto screenshot di atas untuk mengekstrak data secara otomatis.
+                            Upload foto screenshot di atas atau klik <b>Isi Template 20 TELDA</b>.
                           </td>
                         </tr>
                       ) : (
@@ -885,7 +995,10 @@ export default function VisitCollectionPage() {
             <div className="bg-slate-50 px-5 py-3.5 border-t flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => { resetModalDraft(); setShowModal(false); }}
+                onClick={() => {
+                  resetModalDraft();
+                  setShowModal(false);
+                }}
                 className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border rounded-lg"
               >
                 Batal
@@ -907,5 +1020,3 @@ export default function VisitCollectionPage() {
     </div>
   );
 }
-
-
