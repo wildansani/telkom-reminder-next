@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { recognize } from 'tesseract.js';
 import { TelkomLogo, TelkomFooter } from '../../../components/TelkomBrand';
 
-const DATEL_NAMES = new Set([
+const KNOWN_DATELS = [
   'BANJAR',
   'CIREBON',
   'GARUT',
@@ -14,9 +14,18 @@ const DATEL_NAMES = new Set([
   'MAJALENGKA',
   'SINGAPARNA',
   'TASIKMALAYA',
-]);
+];
 
 const toInt = (v) => Math.max(0, parseInt(String(v ?? 0).replace(/\D/g, ''), 10) || 0);
+
+function normalizeDatel(raw) {
+  const up = String(raw || '').toUpperCase();
+  for (const d of KNOWN_DATELS) {
+    if (up.includes(d)) return d;
+  }
+  const cleaned = up.replace(/[^A-Z\s]/g, '').replace(/\s+/g, ' ').trim();
+  return cleaned || 'LAINNYA';
+}
 
 export default function VisitCollectionPage() {
   const router = useRouter();
@@ -79,7 +88,6 @@ export default function VisitCollectionPage() {
     return `${Math.round((l / 5) * 100)}%`;
   };
 
-  // Bersihkan token angka umum dari hasil OCR (misal O -> 0, I/l -> 1, trailing % untuk ACH)
   const parseOcrLinesToItems = (text) => {
     const lines = String(text || '').split(/\r?\n/);
     const parsed = [];
@@ -99,16 +107,12 @@ export default function VisitCollectionPage() {
         continue;
       }
 
-      const cleanUpper = line.replace(/[^A-Za-z\s]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
       const tokens = line.split(/\s+/).filter(Boolean);
-
-      // Cari token yang menyerupai angka di bagian akhir baris
       const numericTokens = [];
       let splitIndex = tokens.length;
 
       for (let idx = tokens.length - 1; idx >= 0; idx--) {
         const tok = tokens[idx];
-        // Abaikan kolom ACH% di paling kanan jika berakhiran '%'
         if (idx === tokens.length - 1 && tok.endsWith('%')) {
           splitIndex = idx;
           continue;
@@ -126,15 +130,22 @@ export default function VisitCollectionPage() {
         }
       }
 
-      // Jika baris tidak punya angka sama sekali, anggap sebagai nama DATEL
+      const prefixText = tokens.slice(0, splitIndex).join(' ').trim();
+      const matchedKnownDatel = KNOWN_DATELS.find((d) => prefixText.toUpperCase().includes(d));
+
+      // Jika baris adalah header/ringkasan DATEL (misal "BANJAR" atau "BANJAR 10 10 10 0 2 40%")
+      if (matchedKnownDatel) {
+        currentDatel = matchedKnownDatel;
+        continue;
+      }
+
       if (numericTokens.length === 0) {
-        if (DATEL_NAMES.has(cleanUpper) || (cleanUpper.length >= 3 && cleanUpper.length <= 25)) {
-          currentDatel = cleanUpper;
+        if (prefixText.length >= 3 && prefixText.length <= 25) {
+          currentDatel = normalizeDatel(prefixText);
         }
         continue;
       }
 
-      // Ambil minimal 5 angka terakhir: PICKUP, DIKUNJUNGI, BERTEMU, JANJI BAYAR, LUNAS
       if (numericTokens.length >= 5) {
         const lastFive = numericTokens.slice(-5);
         const extraLeadingNums = numericTokens.slice(0, -5);
@@ -187,7 +198,7 @@ export default function VisitCollectionPage() {
       setDraftItems(items);
 
       if (items.length === 0) {
-        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek hasil teks OCR di bawah atau tambah baris manual.');
+        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek teks OCR di bawah atau tambah baris manual.');
       } else {
         setStatusMsg(`✅ OCR selesai mendeteksi ${items.length} baris data. Silakan periksa & klik Simpan Data.`);
       }
@@ -287,7 +298,7 @@ export default function VisitCollectionPage() {
   const grouped = {};
   const datelOrder = [];
   for (const r of rows) {
-    const d = r.datel || 'LAINNYA';
+    const d = normalizeDatel(r.datel);
     if (!grouped[d]) {
       grouped[d] = {
         rows: [],
@@ -453,7 +464,6 @@ export default function VisitCollectionPage() {
         </main>
       </div>
 
-      {/* Modal Upload Screenshot OCR */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
@@ -513,7 +523,6 @@ export default function VisitCollectionPage() {
                 </div>
               )}
 
-              {/* Pratinjau Baris Hasil OCR yang Bisa Diedit */}
               <div className="border rounded-xl p-3 space-y-2">
                 <div className="flex justify-between items-center">
                   <span className="font-bold text-slate-800">
@@ -625,7 +634,6 @@ export default function VisitCollectionPage() {
                 </div>
               </div>
 
-              {/* Teks Mentah OCR (Opsional untuk parse ulang jika diedit) */}
               <div className="space-y-1">
                 <div className="flex justify-between items-center">
                   <label className="font-bold text-slate-600">Teks Mentah Hasil OCR</label>
