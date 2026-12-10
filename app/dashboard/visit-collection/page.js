@@ -16,29 +16,6 @@ const KNOWN_DATELS = [
   'TASIKMALAYA',
 ];
 
-const DEFAULT_TEMPLATE_ITEMS = [
-  { datel: 'BANJAR', nama_telda: 'Fajar Ramdhani Ishak', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'BANJAR', nama_telda: 'Nurhayati', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'BANJAR', nama_telda: 'Yessa Lorenza', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'CIREBON', nama_telda: 'Soni Yuniar', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'CIREBON', nama_telda: 'Ayu Nofikasari Zulkifli', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'CIREBON', nama_telda: 'Fitria', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'GARUT', nama_telda: 'Ahmad Ali Subarkah', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'INDRAMAYU', nama_telda: 'Shokikah', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'KUNINGAN', nama_telda: 'Muhammad Salman Al Faris', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'MAJALENGKA', nama_telda: 'Pipit Fitriani', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'MAJALENGKA', nama_telda: 'Mohamad allan sadat', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'MAJALENGKA', nama_telda: 'Dea Raudhah Jannah Sudrajat', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'MAJALENGKA', nama_telda: 'Nina rosana', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'MAJALENGKA', nama_telda: 'Fahry Muhammad Alghifari', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'SINGAPARNA', nama_telda: 'Aris Kurniawan', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'TASIKMALAYA', nama_telda: 'Wahyu Mulyadi', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'TASIKMALAYA', nama_telda: 'Agnes Prawesti Puspa Lestari', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'TASIKMALAYA', nama_telda: 'Merin Meriani', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'TASIKMALAYA', nama_telda: 'Yulyanti', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-  { datel: 'TASIKMALAYA', nama_telda: 'Feri Oktapani Kristian', pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-];
-
 const toInt = (v) => Math.max(0, parseInt(String(v ?? 0).replace(/\D/g, ''), 10) || 0);
 
 function normalizeDateKey(val) {
@@ -77,7 +54,15 @@ function fuzzyMatchDatel(str) {
 }
 
 function normalizeDatel(raw) {
-  return fuzzyMatchDatel(raw) || String(raw || '').toUpperCase().replace(/[^A-Z\s]/g, '').replace(/\s+/g, ' ').trim() || 'LAINNYA';
+  return (
+    fuzzyMatchDatel(raw) ||
+    String(raw || '')
+      .toUpperCase()
+      .replace(/[^A-Z\s]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim() ||
+    'LAINNYA'
+  );
 }
 
 function cleanTeldaName(rawName) {
@@ -95,17 +80,15 @@ function cleanTeldaName(rawName) {
   return filtered.join(' ').replace(/\s+/g, ' ').trim();
 }
 
-// Upscale gambar 2x dengan kontras ringan di canvas agar angka/huruf kecil pada screenshot lebih terbaca
-async function upscaleImageForOcr(file) {
+async function prepareOcrCanvasImage(file, scaleFactor = 2.5, contrastFilter = 'contrast(1.35) brightness(1.05)') {
   return new Promise((resolve) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
       try {
-        const scale = img.width < 1600 ? 2 : 1.5;
         const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
+        canvas.width = Math.round(img.width * scaleFactor);
+        canvas.height = Math.round(img.height * scaleFactor);
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           URL.revokeObjectURL(url);
@@ -114,7 +97,7 @@ async function upscaleImageForOcr(file) {
         }
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.filter = 'contrast(1.25) brightness(1.04)';
+        ctx.filter = contrastFilter;
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         canvas.toBlob((blob) => {
           URL.revokeObjectURL(url);
@@ -151,7 +134,6 @@ export default function VisitCollectionPage() {
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrProgress, setOcrProgress] = useState(0);
   const [previewSrc, setPreviewSrc] = useState('');
-  const [rawOcrText, setRawOcrText] = useState('');
   const [draftItems, setDraftItems] = useState([]);
 
   const [saving, setSaving] = useState(false);
@@ -217,7 +199,6 @@ export default function VisitCollectionPage() {
       if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
       return '';
     });
-    setRawOcrText('');
     setDraftItems([]);
   };
 
@@ -308,96 +289,29 @@ export default function VisitCollectionPage() {
     return parsed;
   };
 
-  const handleImageChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (previewSrc && previewSrc.startsWith('blob:')) {
-      URL.revokeObjectURL(previewSrc);
-    }
-    setPreviewSrc(URL.createObjectURL(file));
-
-    setOcrLoading(true);
-    setOcrProgress(0);
-    setStatusMsg('');
-
-    try {
-      const processedInput = await upscaleImageForOcr(file);
-      const result = await recognize(processedInput, 'eng', {
-        tessedit_pageseg_mode: '6',
-        logger: (m) => {
-          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-            setOcrProgress(Math.round(m.progress * 100));
-          }
-        },
-      });
-
-      const text = result?.data?.text || '';
-      setRawOcrText(text);
-      const items = parseOcrLinesToItems(text);
-      setDraftItems(items);
-
-      if (items.length === 0) {
-        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek hasil teks OCR atau pakai Template Lengkap.');
-      } else {
-        setStatusMsg(`✅ OCR selesai mendeteksi ${items.length} baris untuk ${formatTanggalIndo(tanggalInput)} (${sesiInput}). Periksa tabel pratinjau sebelum simpan.`);
-      }
-    } catch (err) {
-      alert('❌ Gagal memproses gambar OCR: ' + (err?.message || err));
-    } finally {
-      setOcrLoading(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleReParseRawText = () => {
-    setDraftItems(parseOcrLinesToItems(rawOcrText));
-  };
-
-  const applyFullTemplate = () => {
-    setDraftItems(DEFAULT_TEMPLATE_ITEMS.map((x) => ({ ...x })));
-  };
-
-  const updateDraftItem = (idx, field, value) => {
-    setDraftItems((prev) =>
-      prev.map((item, i) => {
-        if (i !== idx) return item;
-        if (field === 'datel' || field === 'nama_telda') {
-          return { ...item, [field]: value };
-        }
-        return { ...item, [field]: toInt(value) };
-      })
+  // Gabungkan 2 pass OCR (kontras standar vs kontras tinggi) agar baris yang terlewat di pass 1 bisa terambil
+  const mergeMultiPassItems = (primaryList, secondaryList) => {
+    const merged = [...primaryList];
+    const seenKeys = new Set(
+      primaryList.map((x) => `${normalizeDatel(x.datel)}|${String(x.nama_telda || '').toLowerCase().slice(0, 6)}`)
     );
+
+    for (const item of secondaryList) {
+      const key = `${normalizeDatel(item.datel)}|${String(item.nama_telda || '').toLowerCase().slice(0, 6)}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        merged.push(item);
+      }
+    }
+    return merged;
   };
 
-  const addDraftItem = () => {
-    setDraftItems((prev) => [
-      ...prev,
-      {
-        datel: 'TASIKMALAYA',
-        nama_telda: '',
-        pickup: 0,
-        dikunjungi: 0,
-        bertemu: 0,
-        janji_bayar: 0,
-        lunas: 0,
-      },
-    ]);
-  };
-
-  const removeDraftItem = (idx) => {
-    setDraftItems((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const handleSaveDraft = async () => {
-    const validItems = draftItems.filter((it) => String(it.nama_telda || '').trim().length > 0);
+  const saveItemsDirect = async (itemsToSave, tglSave, sesiSave) => {
+    const validItems = itemsToSave.filter((it) => String(it.nama_telda || '').trim().length > 0);
     if (validItems.length === 0) {
-      alert('Belum ada baris data TELDA yang valid untuk disimpan.');
+      alert('Tidak ada baris data yang terbaca dari screenshot.');
       return;
     }
-
-    const tglSave = normalizeDateKey(tanggalInput);
-    const sesiSave = sesiInput === 'Sore' ? 'Sore' : 'Pagi';
 
     setSaving(true);
     try {
@@ -418,13 +332,73 @@ export default function VisitCollectionPage() {
 
       resetModalDraft();
       setShowModal(false);
-      setStatusMsg(`✅ Tersimpan: ${formatTanggalIndo(tglSave)} • Sesi ${sesiSave} (${json.count || validItems.length} baris).`);
+      setStatusMsg(`✅ Otomatis tersimpan: ${formatTanggalIndo(tglSave)} • Sesi ${sesiSave} (${json.count || validItems.length} baris).`);
       await loadAllRows(user.id, tglSave, sesiSave);
     } catch (err) {
       alert('❌ Gagal menyimpan: ' + err.message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleImageChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (previewSrc && previewSrc.startsWith('blob:')) {
+      URL.revokeObjectURL(previewSrc);
+    }
+    setPreviewSrc(URL.createObjectURL(file));
+
+    setOcrLoading(true);
+    setOcrProgress(10);
+    setStatusMsg('');
+
+    try {
+      const imgPass1 = await prepareOcrCanvasImage(file, 2.5, 'contrast(1.3) brightness(1.05)');
+      const res1 = await recognize(imgPass1, 'eng', {
+        tessedit_pageseg_mode: '6',
+        logger: (m) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            setOcrProgress(Math.min(55, 10 + Math.round(m.progress * 45)));
+          }
+        },
+      });
+
+      const imgPass2 = await prepareOcrCanvasImage(file, 3.0, 'grayscale() contrast(1.6) brightness(1.08)');
+      const res2 = await recognize(imgPass2, 'eng', {
+        tessedit_pageseg_mode: '4',
+        logger: (m) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            setOcrProgress(Math.min(95, 55 + Math.round(m.progress * 40)));
+          }
+        },
+      });
+
+      const list1 = parseOcrLinesToItems(res1?.data?.text || '');
+      const list2 = parseOcrLinesToItems(res2?.data?.text || '');
+      const combined = mergeMultiPassItems(list1, list2);
+
+      setDraftItems(combined);
+      setOcrProgress(100);
+
+      if (combined.length === 0) {
+        setStatusMsg('⚠️ OCR belum menemukan baris angka pada gambar. Coba gunakan screenshot yang lebih jelas.');
+      } else {
+        setStatusMsg(`✅ OCR membaca ${combined.length} baris untuk ${formatTanggalIndo(tanggalInput)} (${sesiInput}).`);
+      }
+    } catch (err) {
+      alert('❌ Gagal scan OCR: ' + (err?.message || err));
+    } finally {
+      setOcrLoading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveDraft = async () => {
+    const tglSave = normalizeDateKey(tanggalInput);
+    const sesiSave = sesiInput === 'Sore' ? 'Sore' : 'Pagi';
+    await saveItemsDirect(draftItems, tglSave, sesiSave);
   };
 
   const handleDeleteSelectedSnapshot = async () => {
@@ -758,10 +732,10 @@ export default function VisitCollectionPage() {
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="bg-[#1b365d] text-white px-5 py-3.5 flex justify-between items-center">
               <h2 className="text-sm font-bold">
-                Scan Screenshot OCR — {formatTanggalIndo(tanggalInput)} ({sesiInput})
+                Upload Screenshot OCR — {formatTanggalIndo(tanggalInput)} ({sesiInput})
               </h2>
               <button
                 type="button"
@@ -776,7 +750,7 @@ export default function VisitCollectionPage() {
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Tanggal Laporan</label>
                   <input
@@ -803,213 +777,38 @@ export default function VisitCollectionPage() {
                     <option value="Sore">🌇 Sore</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Periode</label>
-                  <input
-                    type="text"
-                    value={periode}
-                    onChange={(e) => setPeriode(e.target.value)}
-                    className="w-full border rounded-lg p-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Pilih Foto Screenshot</label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={ocrLoading}
-                    onChange={handleImageChange}
-                    className="w-full border rounded-lg p-1.5 text-[11px] bg-slate-50"
-                  />
-                </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Keterangan Posisi / Witel</label>
+                <label className="block font-bold text-slate-700 mb-1">Pilih Foto Screenshot</label>
                 <input
-                  type="text"
-                  value={posisiInfo}
-                  onChange={(e) => setPosisiInfo(e.target.value)}
-                  className="w-full border rounded-lg p-2"
+                  type="file"
+                  accept="image/*"
+                  disabled={ocrLoading || saving}
+                  onChange={handleImageChange}
+                  className="w-full border rounded-lg p-2 text-xs bg-slate-50"
                 />
               </div>
 
               {ocrLoading && (
                 <div className="bg-blue-50 border border-blue-200 text-blue-900 p-3 rounded-xl font-bold">
-                  🔍 Sedang membaca teks dari screenshot... {ocrProgress}%
+                  🔍 Sedang scan otomatis (2 pass OCR)... {ocrProgress}%
                 </div>
               )}
 
               {previewSrc && (
-                <div className="border rounded-xl p-3 bg-slate-50">
-                  <p className="font-bold text-slate-700 mb-2">Preview Screenshot:</p>
+                <div className="border rounded-xl p-3 bg-slate-50 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="font-bold text-slate-700">Foto Screenshot:</span>
+                    <span className="font-bold text-emerald-700">{draftItems.length} baris terdeteksi</span>
+                  </div>
                   <img
                     src={previewSrc}
                     alt="Preview Screenshot Visit Collection"
-                    className="max-h-48 object-contain rounded border bg-white"
+                    className="max-h-56 object-contain rounded border bg-white mx-auto"
                   />
                 </div>
               )}
-
-              <div className="border rounded-xl p-3 space-y-2">
-                <div className="flex flex-wrap justify-between items-center gap-2">
-                  <span className="font-bold text-slate-800">
-                    Hasil Terbaca ({draftItems.length} baris) — wajib periksa sebelum disimpan:
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={applyFullTemplate}
-                      className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1 rounded-lg text-[11px]"
-                    >
-                      Isi Template 20 TELDA
-                    </button>
-                    <button
-                      type="button"
-                      onClick={addDraftItem}
-                      className="bg-slate-800 text-white font-bold px-3 py-1 rounded-lg text-[11px]"
-                    >
-                      + Tambah Baris
-                    </button>
-                  </div>
-                </div>
-
-                {draftItems.length > 0 && (() => {
-                  const dt = draftItems.reduce(
-                    (a, x) => ({
-                      pickup: a.pickup + (Number(x.pickup) || 0),
-                      dikunjungi: a.dikunjungi + (Number(x.dikunjungi) || 0),
-                      bertemu: a.bertemu + (Number(x.bertemu) || 0),
-                      janji_bayar: a.janji_bayar + (Number(x.janji_bayar) || 0),
-                      lunas: a.lunas + (Number(x.lunas) || 0),
-                    }),
-                    { pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 }
-                  );
-                  return (
-                    <div className="flex flex-wrap justify-between items-center bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-800">
-                      <span>Cek Total Draft ({draftItems.length} baris):</span>
-                      <span className="font-mono">
-                        Pickup: {dt.pickup} ? Dikunjungi: {dt.dikunjungi} ? Bertemu: {dt.bertemu} ? Janji: {dt.janji_bayar} ? Lunas: {dt.lunas}
-                      </span>
-                    </div>
-                  );
-                })()}
-                <div className="overflow-x-auto max-h-60 border rounded-lg">
-                  <table className="w-full text-[11px] border-collapse">
-                    <thead className="bg-slate-100 sticky top-0">
-                      <tr>
-                        <th className="p-1.5 border text-left">DATEL</th>
-                        <th className="p-1.5 border text-left">TELDA / NAMA</th>
-                        <th className="p-1.5 border text-center w-16">PICKUP</th>
-                        <th className="p-1.5 border text-center w-16">DIKUNJUNGI</th>
-                        <th className="p-1.5 border text-center w-16">BERTEMU</th>
-                        <th className="p-1.5 border text-center w-16">JANJI</th>
-                        <th className="p-1.5 border text-center w-16">LUNAS</th>
-                        <th className="p-1.5 border text-center w-10">Hapus</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {draftItems.length === 0 ? (
-                        <tr>
-                          <td colSpan={8} className="p-4 text-center text-slate-400">
-                            Upload foto screenshot di atas atau klik <b>Isi Template 20 TELDA</b>.
-                          </td>
-                        </tr>
-                      ) : (
-                        draftItems.map((it, idx) => (
-                          <tr key={idx}>
-                            <td className="p-1 border">
-                              <input
-                                type="text"
-                                value={it.datel}
-                                onChange={(e) => updateDraftItem(idx, 'datel', e.target.value)}
-                                className="w-full border rounded px-1.5 py-1 uppercase"
-                              />
-                            </td>
-                            <td className="p-1 border">
-                              <input
-                                type="text"
-                                value={it.nama_telda}
-                                onChange={(e) => updateDraftItem(idx, 'nama_telda', e.target.value)}
-                                className="w-full border rounded px-1.5 py-1"
-                              />
-                            </td>
-                            <td className="p-1 border">
-                              <input
-                                type="number"
-                                value={it.pickup}
-                                onChange={(e) => updateDraftItem(idx, 'pickup', e.target.value)}
-                                className="w-full border rounded px-1 py-1 text-center font-mono"
-                              />
-                            </td>
-                            <td className="p-1 border">
-                              <input
-                                type="number"
-                                value={it.dikunjungi}
-                                onChange={(e) => updateDraftItem(idx, 'dikunjungi', e.target.value)}
-                                className="w-full border rounded px-1 py-1 text-center font-mono"
-                              />
-                            </td>
-                            <td className="p-1 border">
-                              <input
-                                type="number"
-                                value={it.bertemu}
-                                onChange={(e) => updateDraftItem(idx, 'bertemu', e.target.value)}
-                                className="w-full border rounded px-1 py-1 text-center font-mono"
-                              />
-                            </td>
-                            <td className="p-1 border">
-                              <input
-                                type="number"
-                                value={it.janji_bayar}
-                                onChange={(e) => updateDraftItem(idx, 'janji_bayar', e.target.value)}
-                                className="w-full border rounded px-1 py-1 text-center font-mono"
-                              />
-                            </td>
-                            <td className="p-1 border">
-                              <input
-                                type="number"
-                                value={it.lunas}
-                                onChange={(e) => updateDraftItem(idx, 'lunas', e.target.value)}
-                                className="w-full border rounded px-1 py-1 text-center font-mono"
-                              />
-                            </td>
-                            <td className="p-1 border text-center">
-                              <button
-                                type="button"
-                                onClick={() => removeDraftItem(idx)}
-                                className="text-rose-600 font-bold px-1.5"
-                              >
-                                ✕
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between items-center">
-                  <label className="font-bold text-slate-600">Teks Mentah Hasil OCR</label>
-                  <button
-                    type="button"
-                    onClick={handleReParseRawText}
-                    className="text-blue-600 hover:underline font-bold text-[11px]"
-                  >
-                    Parse Ulang dari Teks
-                  </button>
-                </div>
-                <textarea
-                  rows={4}
-                  value={rawOcrText}
-                  onChange={(e) => setRawOcrText(e.target.value)}
-                  placeholder="Hasil bacaan teks dari screenshot akan muncul di sini..."
-                  className="w-full border rounded-lg p-2 font-mono text-[11px] bg-slate-50"
-                />
-              </div>
             </div>
 
             <div className="bg-slate-50 px-5 py-3.5 border-t flex justify-end gap-2">
@@ -1025,11 +824,11 @@ export default function VisitCollectionPage() {
               </button>
               <button
                 type="button"
-                disabled={saving || ocrLoading}
+                disabled={saving || ocrLoading || draftItems.length === 0}
                 onClick={handleSaveDraft}
                 className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
               >
-                {saving ? 'Menyimpan...' : 'Simpan Data'}
+                {saving ? 'Menyimpan...' : `Simpan Data (${draftItems.length})`}
               </button>
             </div>
           </div>
@@ -1040,4 +839,3 @@ export default function VisitCollectionPage() {
     </div>
   );
 }
-
