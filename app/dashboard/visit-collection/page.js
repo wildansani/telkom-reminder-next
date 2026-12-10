@@ -874,6 +874,26 @@ export default function VisitCollectionPage() {
                   </div>
                 </div>
 
+                {draftItems.length > 0 && (() => {
+                  const dt = draftItems.reduce(
+                    (a, x) => ({
+                      pickup: a.pickup + (Number(x.pickup) || 0),
+                      dikunjungi: a.dikunjungi + (Number(x.dikunjungi) || 0),
+                      bertemu: a.bertemu + (Number(x.bertemu) || 0),
+                      janji_bayar: a.janji_bayar + (Number(x.janji_bayar) || 0),
+                      lunas: a.lunas + (Number(x.lunas) || 0),
+                    }),
+                    { pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 }
+                  );
+                  return (
+                    <div className="flex flex-wrap justify-between items-center bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 text-[11px] font-bold text-slate-800">
+                      <span>Cek Total Draft ({draftItems.length} baris):</span>
+                      <span className="font-mono">
+                        Pickup: {dt.pickup} ? Dikunjungi: {dt.dikunjungi} ? Bertemu: {dt.bertemu} ? Janji: {dt.janji_bayar} ? Lunas: {dt.lunas}
+                      </span>
+                    </div>
+                  );
+                })()}
                 <div className="overflow-x-auto max-h-60 border rounded-lg">
                   <table className="w-full text-[11px] border-collapse">
                     <thead className="bg-slate-100 sticky top-0">
@@ -1020,3 +1040,4 @@ export default function VisitCollectionPage() {
     </div>
   );
 }
+
