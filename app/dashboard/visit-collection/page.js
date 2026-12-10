@@ -207,7 +207,16 @@ export default function VisitCollectionPage() {
     return parsed;
   };
 
+  const resetModalDraft = () => {
+    setPreviewSrc((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setRawOcrText('');
+    setDraftItems([]);
+  };
   const openModalForSession = (sesiPreset = 'Pagi') => {
+    resetModalDraft();
     setTanggalInput(selectedTanggal || new Date().toISOString().slice(0, 10));
     setSesiInput(sesiPreset);
     setShowModal(true);
@@ -668,7 +677,7 @@ export default function VisitCollectionPage() {
               <h2 className="text-sm font-bold">
                 Scan Screenshot OCR — {formatTanggalIndo(tanggalInput)} ({sesiInput})
               </h2>
-              <button type="button" onClick={() => setShowModal(false)} className="text-white/80 hover:text-white">
+              <button type="button" onClick={() => { resetModalDraft(); setShowModal(false); }} className="text-white/80 hover:text-white">
                 ✖
               </button>
             </div>
@@ -680,7 +689,7 @@ export default function VisitCollectionPage() {
                   <input
                     type="date"
                     value={tanggalInput}
-                    onChange={(e) => setTanggalInput(normalizeDateKey(e.target.value))}
+                    onChange={(e) => { resetModalDraft(); setTanggalInput(normalizeDateKey(e.target.value)); }}
                     className="w-full border rounded-lg p-2"
                   />
                 </div>
@@ -688,7 +697,7 @@ export default function VisitCollectionPage() {
                   <label className="block font-bold text-slate-700 mb-1">Sesi (Pagi / Sore)</label>
                   <select
                     value={sesiInput}
-                    onChange={(e) => setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi')}
+                    onChange={(e) => { resetModalDraft(); setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi'); }}
                     className="w-full border rounded-lg p-2 bg-white font-bold"
                   >
                     <option value="Pagi">☀️ Pagi</option>
@@ -878,7 +887,7 @@ export default function VisitCollectionPage() {
             <div className="bg-slate-50 px-5 py-3.5 border-t flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowModal(false)}
+                onClick={() => { resetModalDraft(); setShowModal(false); }}
                 className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border rounded-lg"
               >
                 Batal
@@ -900,3 +909,4 @@ export default function VisitCollectionPage() {
     </div>
   );
 }
+
