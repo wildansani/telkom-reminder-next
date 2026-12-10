@@ -2,36 +2,8 @@
 import { useState, useEffect, Fragment } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { recognize } from 'tesseract.js';
 import { TelkomLogo, TelkomFooter } from '../../../components/TelkomBrand';
-
-const SAMPLE_PASTE = `BANJAR
-Fajar Ramdhani Ishak\t0\t0\t0\t0\t0
-Nurhayati\t10\t10\t10\t0\t2
-Yessa Lorenza\t0\t0\t0\t0\t0
-CIREBON
-Soni Yuniar\t0\t0\t0\t0\t0
-Ayu Nofikasari Zulkifli\t0\t0\t0\t0\t0
-Fitria\t0\t0\t0\t0\t0
-GARUT
-Ahmad Ali Subarkah\t1\t1\t1\t0\t0
-INDRAMAYU
-Shokikah\t7\t7\t6\t0\t1
-KUNINGAN
-Muhammad Salman Al Faris\t0\t0\t0\t0\t0
-MAJALENGKA
-Pipit Fitriani\t2\t0\t0\t0\t0
-Mohamad allan sadat\t5\t4\t4\t0\t1
-Dea Raudhah Jannah Sudrajat\t0\t0\t0\t0\t0
-Nina rosana\t5\t3\t3\t0\t0
-Fahry Muhammad Alghifari\t3\t0\t0\t0\t0
-SINGAPARNA
-Aris Kurniawan\t0\t0\t0\t0\t0
-TASIKMALAYA
-Wahyu Mulyadi\t11\t10\t10\t0\t3
-Agnes Prawesti Puspa Lestari\t2\t2\t2\t0\t2
-Merin Meriani\t1\t1\t0\t0\t0
-Yulyanti\t2\t2\t2\t0\t1
-Feri Oktapani Kristian\t0\t0\t0\t0\t0`;
 
 const DATEL_NAMES = new Set([
   'BANJAR',
@@ -44,6 +16,8 @@ const DATEL_NAMES = new Set([
   'TASIKMALAYA',
 ]);
 
+const toInt = (v) => Math.max(0, parseInt(String(v ?? 0).replace(/\D/g, ''), 10) || 0);
+
 export default function VisitCollectionPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
@@ -51,8 +25,14 @@ export default function VisitCollectionPage() {
   const [periode, setPeriode] = useState('November 2026');
   const [posisiInfo, setPosisiInfo] = useState('Witel Priangan Timur • Posisi 20 November 2026, jam 16.25');
   const [achMode, setAchMode] = useState('target5'); // 'target5' | 'pickup'
+
   const [showModal, setShowModal] = useState(false);
-  const [pasteText, setPasteText] = useState('');
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
+  const [previewSrc, setPreviewSrc] = useState('');
+  const [rawOcrText, setRawOcrText] = useState('');
+  const [draftItems, setDraftItems] = useState([]);
+
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -66,6 +46,14 @@ export default function VisitCollectionPage() {
     setUser(parsed);
     loadRows(parsed.id);
   }, [router]);
+
+  useEffect(() => {
+    return () => {
+      if (previewSrc && previewSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(previewSrc);
+      }
+    };
+  }, [previewSrc]);
 
   const loadRows = async (userId) => {
     try {
@@ -88,68 +76,173 @@ export default function VisitCollectionPage() {
     if (achMode === 'pickup') {
       return p > 0 ? `${Math.round((l / p) * 100)}%` : '0%';
     }
-    // Sesuai pola pada gambar (target 5 per unit/pickup)
     return `${Math.round((l / 5) * 100)}%`;
   };
 
-  const parsePasteText = (text) => {
-    const lines = text.split(/\r?\n/);
-    const parsedItems = [];
-    let currentDatel = 'LAINNYA';
+  // Bersihkan token angka umum dari hasil OCR (misal O -> 0, I/l -> 1, trailing % untuk ACH)
+  const parseOcrLinesToItems = (text) => {
+    const lines = String(text || '').split(/\r?\n/);
+    const parsed = [];
+    let currentDatel = 'BANJAR';
 
-    for (let rawLine of lines) {
+    for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
 
-      const upper = line.replace(/[^A-Za-z\s]/g, '').trim().toUpperCase();
-      if (DATEL_NAMES.has(upper) || (!/\d/.test(line) && line.length <= 25 && !line.includes('\t'))) {
-        if (upper) currentDatel = upper;
+      const lower = line.toLowerCase();
+      if (
+        lower.includes('update performansi') ||
+        lower.includes('witel priangan') ||
+        lower.includes('grand total') ||
+        (lower.includes('telda') && lower.includes('pickup') && lower.includes('lunas'))
+      ) {
         continue;
       }
 
-      // Pisahkan berdasarkan TAB atau minimal 2 spasi
-      let parts = line.split('\t').map((c) => c.trim()).filter(Boolean);
-      if (parts.length < 6) {
-        parts = line.split(/\s{2,}/).map((c) => c.trim()).filter(Boolean);
+      const cleanUpper = line.replace(/[^A-Za-z\s]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+      const tokens = line.split(/\s+/).filter(Boolean);
+
+      // Cari token yang menyerupai angka di bagian akhir baris
+      const numericTokens = [];
+      let splitIndex = tokens.length;
+
+      for (let idx = tokens.length - 1; idx >= 0; idx--) {
+        const tok = tokens[idx];
+        // Abaikan kolom ACH% di paling kanan jika berakhiran '%'
+        if (idx === tokens.length - 1 && tok.endsWith('%')) {
+          splitIndex = idx;
+          continue;
+        }
+        const normalizedNum = tok
+          .replace(/[Oo]/g, '0')
+          .replace(/[Il|]/g, '1')
+          .replace(/[^0-9]/g, '');
+
+        if (normalizedNum.length > 0 && normalizedNum.length <= 4) {
+          numericTokens.unshift(parseInt(normalizedNum, 10) || 0);
+          splitIndex = idx;
+        } else {
+          break;
+        }
       }
 
-      if (parts.length >= 6) {
-        const lunas = parseInt(parts[parts.length - 1], 10) || 0;
-        const janji = parseInt(parts[parts.length - 2], 10) || 0;
-        const bertemu = parseInt(parts[parts.length - 3], 10) || 0;
-        const dikunjungi = parseInt(parts[parts.length - 4], 10) || 0;
-        const pickup = parseInt(parts[parts.length - 5], 10) || 0;
-        const namaTelda = parts.slice(0, parts.length - 5).join(' ').trim();
+      // Jika baris tidak punya angka sama sekali, anggap sebagai nama DATEL
+      if (numericTokens.length === 0) {
+        if (DATEL_NAMES.has(cleanUpper) || (cleanUpper.length >= 3 && cleanUpper.length <= 25)) {
+          currentDatel = cleanUpper;
+        }
+        continue;
+      }
+
+      // Ambil minimal 5 angka terakhir: PICKUP, DIKUNJUNGI, BERTEMU, JANJI BAYAR, LUNAS
+      if (numericTokens.length >= 5) {
+        const lastFive = numericTokens.slice(-5);
+        const extraLeadingNums = numericTokens.slice(0, -5);
+        const namaParts = [...tokens.slice(0, splitIndex), ...extraLeadingNums.map(String)];
+        const namaTelda = namaParts.join(' ').replace(/\s+/g, ' ').trim();
 
         if (namaTelda) {
-          parsedItems.push({
+          parsed.push({
             datel: currentDatel,
             nama_telda: namaTelda,
-            pickup,
-            dikunjungi,
-            bertemu,
-            janji_bayar: janji,
-            lunas,
+            pickup: lastFive[0],
+            dikunjungi: lastFive[1],
+            bertemu: lastFive[2],
+            janji_bayar: lastFive[3],
+            lunas: lastFive[4],
           });
         }
       }
     }
-    return parsedItems;
+
+    return parsed;
   };
 
-  const handleSavePaste = async () => {
-    if (!pasteText.trim()) {
-      alert('Silakan paste data dari Excel terlebih dahulu.');
-      return;
+  const handleImageChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (previewSrc && previewSrc.startsWith('blob:')) {
+      URL.revokeObjectURL(previewSrc);
     }
-    const items = parsePasteText(pasteText);
-    if (items.length === 0) {
-      alert('Format belum dikenali. Pastikan setiap baris data memiliki Nama TELDA dan 5 angka (Pickup, Dikunjungi, Bertemu, Janji Bayar, Lunas).');
+    const objectUrl = URL.createObjectURL(file);
+    setPreviewSrc(objectUrl);
+
+    setOcrLoading(true);
+    setOcrProgress(0);
+    setStatusMsg('');
+
+    try {
+      const result = await recognize(file, 'eng', {
+        logger: (m) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            setOcrProgress(Math.round(m.progress * 100));
+          }
+        },
+      });
+
+      const text = result?.data?.text || '';
+      setRawOcrText(text);
+      const items = parseOcrLinesToItems(text);
+      setDraftItems(items);
+
+      if (items.length === 0) {
+        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek hasil teks OCR di bawah atau tambah baris manual.');
+      } else {
+        setStatusMsg(`✅ OCR selesai mendeteksi ${items.length} baris data. Silakan periksa & klik Simpan Data.`);
+      }
+    } catch (err) {
+      alert('❌ Gagal memproses gambar OCR: ' + (err?.message || err));
+    } finally {
+      setOcrLoading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleReParseRawText = () => {
+    const items = parseOcrLinesToItems(rawOcrText);
+    setDraftItems(items);
+  };
+
+  const updateDraftItem = (idx, field, value) => {
+    setDraftItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        if (field === 'datel' || field === 'nama_telda') {
+          return { ...item, [field]: value };
+        }
+        return { ...item, [field]: toInt(value) };
+      })
+    );
+  };
+
+  const addDraftItem = () => {
+    setDraftItems((prev) => [
+      ...prev,
+      {
+        datel: 'TASIKMALAYA',
+        nama_telda: '',
+        pickup: 0,
+        dikunjungi: 0,
+        bertemu: 0,
+        janji_bayar: 0,
+        lunas: 0,
+      },
+    ]);
+  };
+
+  const removeDraftItem = (idx) => {
+    setDraftItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveDraft = async () => {
+    const validItems = draftItems.filter((it) => String(it.nama_telda || '').trim().length > 0);
+    if (validItems.length === 0) {
+      alert('Belum ada baris data TELDA yang valid untuk disimpan.');
       return;
     }
 
     setSaving(true);
-    setStatusMsg('');
     try {
       const res = await fetch('/api/visit', {
         method: 'POST',
@@ -158,15 +251,16 @@ export default function VisitCollectionPage() {
           userId: user.id,
           periode,
           posisiInfo,
-          items,
+          items: validItems,
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || 'Gagal menyimpan');
+      if (!res.ok) throw new Error(json.message || 'Gagal menyimpan data');
 
       setShowModal(false);
-      setPasteText('');
-      setStatusMsg(`✅ Berhasil menyimpan ${json.count || items.length} baris data Visit Collection.`);
+      setDraftItems([]);
+      setRawOcrText('');
+      setStatusMsg(`✅ Berhasil menyimpan ${json.count || validItems.length} baris dari hasil screenshot.`);
       await loadRows(user.id);
     } catch (err) {
       alert('❌ Gagal menyimpan: ' + err.message);
@@ -190,7 +284,6 @@ export default function VisitCollectionPage() {
 
   if (!user) return null;
 
-  // Pertahankan urutan Datel sesuai kemunculan data
   const grouped = {};
   const datelOrder = [];
   for (const r of rows) {
@@ -241,7 +334,6 @@ export default function VisitCollectionPage() {
                 value={achMode}
                 onChange={(e) => setAchMode(e.target.value)}
                 className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white font-semibold text-slate-700"
-                title="Mode perhitungan ACH%"
               >
                 <option value="target5">ACH%: Lunas / 5 (Pola Gambar)</option>
                 <option value="pickup">ACH%: Lunas / Pickup</option>
@@ -252,7 +344,7 @@ export default function VisitCollectionPage() {
                 onClick={() => setShowModal(true)}
                 className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm"
               >
-                📥 Paste Data Excel
+                📸 Upload Screenshot (OCR)
               </button>
 
               <button
@@ -274,7 +366,6 @@ export default function VisitCollectionPage() {
           )}
 
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            {/* Header Judul Laporan */}
             <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2 bg-white">
               <div>
                 <h1 className="text-base md:text-lg font-black text-slate-900">
@@ -304,7 +395,7 @@ export default function VisitCollectionPage() {
                   {datelOrder.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-8 text-center text-slate-500">
-                        Belum ada data performa. Klik <b>📥 Paste Data Excel</b> di atas untuk mengimpor data.
+                        Belum ada data performa. Klik <b>📸 Upload Screenshot (OCR)</b> di atas lalu pilih foto screenshot tabel.
                       </td>
                     </tr>
                   ) : (
@@ -362,19 +453,19 @@ export default function VisitCollectionPage() {
         </main>
       </div>
 
-      {/* Modal Paste Excel */}
+      {/* Modal Upload Screenshot OCR */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="bg-[#1b365d] text-white px-5 py-3.5 flex justify-between items-center">
-              <h2 className="text-sm font-bold">Paste Data Performa Visit Collection (Excel)</h2>
+              <h2 className="text-sm font-bold">Scan Screenshot Tabel Visit Collection (OCR)</h2>
               <button type="button" onClick={() => setShowModal(false)} className="text-white/80 hover:text-white">
                 ✖
               </button>
             </div>
 
-            <div className="p-5 space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Periode</label>
                   <input
@@ -393,28 +484,167 @@ export default function VisitCollectionPage() {
                     className="w-full border rounded-lg p-2"
                   />
                 </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Pilih Foto Screenshot</label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={ocrLoading}
+                    onChange={handleImageChange}
+                    className="w-full border rounded-lg p-1.5 text-[11px] bg-slate-50"
+                  />
+                </div>
               </div>
 
-              <div className="flex justify-between items-center">
-                <span className="text-slate-600">
-                  Copy baris DATEL & TELDA dari Excel (kolom: Nama, Pickup, Dikunjungi, Bertemu, Janji Bayar, Lunas):
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPasteText(SAMPLE_PASTE)}
-                  className="text-blue-600 hover:underline font-bold"
-                >
-                  Isi Contoh Data Gambar
-                </button>
+              {ocrLoading && (
+                <div className="bg-blue-50 border border-blue-200 text-blue-900 p-3 rounded-xl font-bold">
+                  🔍 Sedang membaca teks dari screenshot... {ocrProgress}%
+                </div>
+              )}
+
+              {previewSrc && (
+                <div className="border rounded-xl p-3 bg-slate-50">
+                  <p className="font-bold text-slate-700 mb-2">Preview Screenshot:</p>
+                  <img
+                    src={previewSrc}
+                    alt="Preview Screenshot Visit Collection"
+                    className="max-h-48 object-contain rounded border bg-white"
+                  />
+                </div>
+              )}
+
+              {/* Pratinjau Baris Hasil OCR yang Bisa Diedit */}
+              <div className="border rounded-xl p-3 space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-slate-800">
+                    Hasil Terbaca ({draftItems.length} baris) — bisa dikoreksi sebelum disimpan:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={addDraftItem}
+                    className="bg-slate-800 text-white font-bold px-3 py-1 rounded-lg text-[11px]"
+                  >
+                    + Tambah Baris
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto max-h-60 border rounded-lg">
+                  <table className="w-full text-[11px] border-collapse">
+                    <thead className="bg-slate-100 sticky top-0">
+                      <tr>
+                        <th className="p-1.5 border text-left">DATEL</th>
+                        <th className="p-1.5 border text-left">TELDA / NAMA</th>
+                        <th className="p-1.5 border text-center w-16">PICKUP</th>
+                        <th className="p-1.5 border text-center w-16">DIKUNJUNGI</th>
+                        <th className="p-1.5 border text-center w-16">BERTEMU</th>
+                        <th className="p-1.5 border text-center w-16">JANJI</th>
+                        <th className="p-1.5 border text-center w-16">LUNAS</th>
+                        <th className="p-1.5 border text-center w-10">Hapus</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {draftItems.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="p-4 text-center text-slate-400">
+                            Upload foto screenshot di atas untuk mengekstrak data secara otomatis.
+                          </td>
+                        </tr>
+                      ) : (
+                        draftItems.map((it, idx) => (
+                          <tr key={idx}>
+                            <td className="p-1 border">
+                              <input
+                                type="text"
+                                value={it.datel}
+                                onChange={(e) => updateDraftItem(idx, 'datel', e.target.value)}
+                                className="w-full border rounded px-1.5 py-1 uppercase"
+                              />
+                            </td>
+                            <td className="p-1 border">
+                              <input
+                                type="text"
+                                value={it.nama_telda}
+                                onChange={(e) => updateDraftItem(idx, 'nama_telda', e.target.value)}
+                                className="w-full border rounded px-1.5 py-1"
+                              />
+                            </td>
+                            <td className="p-1 border">
+                              <input
+                                type="number"
+                                value={it.pickup}
+                                onChange={(e) => updateDraftItem(idx, 'pickup', e.target.value)}
+                                className="w-full border rounded px-1 py-1 text-center font-mono"
+                              />
+                            </td>
+                            <td className="p-1 border">
+                              <input
+                                type="number"
+                                value={it.dikunjungi}
+                                onChange={(e) => updateDraftItem(idx, 'dikunjungi', e.target.value)}
+                                className="w-full border rounded px-1 py-1 text-center font-mono"
+                              />
+                            </td>
+                            <td className="p-1 border">
+                              <input
+                                type="number"
+                                value={it.bertemu}
+                                onChange={(e) => updateDraftItem(idx, 'bertemu', e.target.value)}
+                                className="w-full border rounded px-1 py-1 text-center font-mono"
+                              />
+                            </td>
+                            <td className="p-1 border">
+                              <input
+                                type="number"
+                                value={it.janji_bayar}
+                                onChange={(e) => updateDraftItem(idx, 'janji_bayar', e.target.value)}
+                                className="w-full border rounded px-1 py-1 text-center font-mono"
+                              />
+                            </td>
+                            <td className="p-1 border">
+                              <input
+                                type="number"
+                                value={it.lunas}
+                                onChange={(e) => updateDraftItem(idx, 'lunas', e.target.value)}
+                                className="w-full border rounded px-1 py-1 text-center font-mono"
+                              />
+                            </td>
+                            <td className="p-1 border text-center">
+                              <button
+                                type="button"
+                                onClick={() => removeDraftItem(idx)}
+                                className="text-rose-600 font-bold px-1.5"
+                              >
+                                ✕
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
-              <textarea
-                rows={11}
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-                placeholder={"BANJAR\nFajar Ramdhani Ishak\t0\t0\t0\t0\t0\nNurhayati\t10\t10\t10\t0\t2"}
-                className="w-full border-2 border-slate-200 rounded-xl p-3 font-mono text-xs bg-slate-50 focus:border-[#1b365d] outline-none"
-              />
+              {/* Teks Mentah OCR (Opsional untuk parse ulang jika diedit) */}
+              <div className="space-y-1">
+                <div className="flex justify-between items-center">
+                  <label className="font-bold text-slate-600">Teks Mentah Hasil OCR</label>
+                  <button
+                    type="button"
+                    onClick={handleReParseRawText}
+                    className="text-blue-600 hover:underline font-bold text-[11px]"
+                  >
+                    Parse Ulang dari Teks
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  value={rawOcrText}
+                  onChange={(e) => setRawOcrText(e.target.value)}
+                  placeholder="Hasil bacaan teks dari screenshot akan muncul di sini..."
+                  className="w-full border rounded-lg p-2 font-mono text-[11px] bg-slate-50"
+                />
+              </div>
             </div>
 
             <div className="bg-slate-50 px-5 py-3.5 border-t flex justify-end gap-2">
@@ -427,8 +657,8 @@ export default function VisitCollectionPage() {
               </button>
               <button
                 type="button"
-                disabled={saving}
-                onClick={handleSavePaste}
+                disabled={saving || ocrLoading}
+                onClick={handleSaveDraft}
                 className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
               >
                 {saving ? 'Menyimpan...' : 'Simpan Data'}
