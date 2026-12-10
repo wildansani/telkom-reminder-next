@@ -18,6 +18,24 @@ const KNOWN_DATELS = [
 
 const toInt = (v) => Math.max(0, parseInt(String(v ?? 0).replace(/\D/g, ''), 10) || 0);
 
+function normalizeDateKey(val) {
+  const s = String(val ?? '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date().toISOString().slice(0, 10);
+}
+
+function formatTanggalIndo(dateKey) {
+  const [y, m, d] = String(dateKey || '').split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 function normalizeDatel(raw) {
   const up = String(raw || '').toUpperCase();
   for (const d of KNOWN_DATELS) {
@@ -30,7 +48,15 @@ function normalizeDatel(raw) {
 export default function VisitCollectionPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
-  const [rows, setRows] = useState([]);
+  const [allRows, setAllRows] = useState([]);
+
+  // Snapshot aktif yang sedang ditampilkan di tabel
+  const [selectedTanggal, setSelectedTanggal] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedSesi, setSelectedSesi] = useState('Pagi');
+
+  // Form upload / metadata
+  const [tanggalInput, setTanggalInput] = useState(() => new Date().toISOString().slice(0, 10));
+  const [sesiInput, setSesiInput] = useState('Pagi');
   const [periode, setPeriode] = useState('November 2026');
   const [posisiInfo, setPosisiInfo] = useState('Witel Priangan Timur • Posisi 20 November 2026, jam 16.25');
   const [achMode, setAchMode] = useState('target5'); // 'target5' | 'pickup'
@@ -53,7 +79,7 @@ export default function VisitCollectionPage() {
     }
     const parsed = JSON.parse(saved);
     setUser(parsed);
-    loadRows(parsed.id);
+    loadAllRows(parsed.id);
   }, [router]);
 
   useEffect(() => {
@@ -64,15 +90,27 @@ export default function VisitCollectionPage() {
     };
   }, [previewSrc]);
 
-  const loadRows = async (userId) => {
+  const loadAllRows = async (userId, targetTanggal = null, targetSesi = null) => {
     try {
       const res = await fetch(`/api/visit?userId=${userId}`);
       const json = await res.json();
       if (res.ok) {
-        const list = json.data || [];
-        setRows(list);
-        if (list[0]?.periode) setPeriode(list[0].periode);
-        if (list[0]?.posisi_info) setPosisiInfo(list[0].posisi_info);
+        const list = (json.data || []).map((r) => ({
+          ...r,
+          tanggal_key: normalizeDateKey(r.tanggal_laporan),
+          sesi_label: r.sesi === 'Sore' ? 'Sore' : 'Pagi',
+        }));
+        setAllRows(list);
+
+        if (targetTanggal && targetSesi) {
+          setSelectedTanggal(targetTanggal);
+          setSelectedSesi(targetSesi);
+        } else if (list.length > 0) {
+          setSelectedTanggal(list[0].tanggal_key);
+          setSelectedSesi(list[0].sesi_label);
+          if (list[0].periode) setPeriode(list[0].periode);
+          if (list[0].posisi_info) setPosisiInfo(list[0].posisi_info);
+        }
       }
     } catch (err) {
       console.error(err);
@@ -133,7 +171,6 @@ export default function VisitCollectionPage() {
       const prefixText = tokens.slice(0, splitIndex).join(' ').trim();
       const matchedKnownDatel = KNOWN_DATELS.find((d) => prefixText.toUpperCase().includes(d));
 
-      // Jika baris adalah header/ringkasan DATEL (misal "BANJAR" atau "BANJAR 10 10 10 0 2 40%")
       if (matchedKnownDatel) {
         currentDatel = matchedKnownDatel;
         continue;
@@ -152,7 +189,8 @@ export default function VisitCollectionPage() {
         const namaParts = [...tokens.slice(0, splitIndex), ...extraLeadingNums.map(String)];
         const namaTelda = namaParts.join(' ').replace(/\s+/g, ' ').trim();
 
-        if (namaTelda) {
+        // Abaikan baris yang namanya hanya angka saja (misal sisa angka "1" dari OCR)
+        if (namaTelda && !/^\d+$/.test(namaTelda)) {
           parsed.push({
             datel: currentDatel,
             nama_telda: namaTelda,
@@ -169,6 +207,12 @@ export default function VisitCollectionPage() {
     return parsed;
   };
 
+  const openModalForSession = (sesiPreset = 'Pagi') => {
+    setTanggalInput(selectedTanggal || new Date().toISOString().slice(0, 10));
+    setSesiInput(sesiPreset);
+    setShowModal(true);
+  };
+
   const handleImageChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -176,8 +220,7 @@ export default function VisitCollectionPage() {
     if (previewSrc && previewSrc.startsWith('blob:')) {
       URL.revokeObjectURL(previewSrc);
     }
-    const objectUrl = URL.createObjectURL(file);
-    setPreviewSrc(objectUrl);
+    setPreviewSrc(URL.createObjectURL(file));
 
     setOcrLoading(true);
     setOcrProgress(0);
@@ -198,9 +241,9 @@ export default function VisitCollectionPage() {
       setDraftItems(items);
 
       if (items.length === 0) {
-        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek teks OCR di bawah atau tambah baris manual.');
+        setStatusMsg('⚠️ Gambar terbaca, tetapi baris angka belum terdeteksi otomatis. Cek hasil teks OCR di bawah atau tambah baris manual.');
       } else {
-        setStatusMsg(`✅ OCR selesai mendeteksi ${items.length} baris data. Silakan periksa & klik Simpan Data.`);
+        setStatusMsg(`✅ OCR selesai mendeteksi ${items.length} baris untuk ${formatTanggalIndo(tanggalInput)} (${sesiInput}).`);
       }
     } catch (err) {
       alert('❌ Gagal memproses gambar OCR: ' + (err?.message || err));
@@ -211,8 +254,7 @@ export default function VisitCollectionPage() {
   };
 
   const handleReParseRawText = () => {
-    const items = parseOcrLinesToItems(rawOcrText);
-    setDraftItems(items);
+    setDraftItems(parseOcrLinesToItems(rawOcrText));
   };
 
   const updateDraftItem = (idx, field, value) => {
@@ -253,6 +295,9 @@ export default function VisitCollectionPage() {
       return;
     }
 
+    const tglSave = normalizeDateKey(tanggalInput);
+    const sesiSave = sesiInput === 'Sore' ? 'Sore' : 'Pagi';
+
     setSaving(true);
     try {
       const res = await fetch('/api/visit', {
@@ -262,6 +307,8 @@ export default function VisitCollectionPage() {
           userId: user.id,
           periode,
           posisiInfo,
+          tanggalLaporan: tglSave,
+          sesi: sesiSave,
           items: validItems,
         }),
       });
@@ -271,8 +318,8 @@ export default function VisitCollectionPage() {
       setShowModal(false);
       setDraftItems([]);
       setRawOcrText('');
-      setStatusMsg(`✅ Berhasil menyimpan ${json.count || validItems.length} baris dari hasil screenshot.`);
-      await loadRows(user.id);
+      setStatusMsg(`✅ Tersimpan: ${formatTanggalIndo(tglSave)} • Sesi ${sesiSave} (${json.count || validItems.length} baris).`);
+      await loadAllRows(user.id, tglSave, sesiSave);
     } catch (err) {
       alert('❌ Gagal menyimpan: ' + err.message);
     } finally {
@@ -280,13 +327,29 @@ export default function VisitCollectionPage() {
     }
   };
 
+  const handleDeleteSelectedSnapshot = async () => {
+    if (!confirm(`Hapus data snapshot ${formatTanggalIndo(selectedTanggal)} (${selectedSesi})?`)) return;
+    try {
+      const res = await fetch(
+        `/api/visit?clearAllUserId=${user.id}&tanggal=${encodeURIComponent(selectedTanggal)}&sesi=${encodeURIComponent(selectedSesi)}`,
+        { method: 'DELETE' }
+      );
+      if (res.ok) {
+        setStatusMsg(`🗑️ Snapshot ${formatTanggalIndo(selectedTanggal)} (${selectedSesi}) dihapus.`);
+        await loadAllRows(user.id);
+      }
+    } catch (err) {
+      alert('❌ Gagal menghapus: ' + err.message);
+    }
+  };
+
   const handleClearAll = async () => {
-    if (!confirm('Hapus semua data Visit Collection?')) return;
+    if (!confirm('Hapus SELURUH riwayat data Visit Collection dari semua tanggal & sesi?')) return;
     try {
       const res = await fetch(`/api/visit?clearAllUserId=${user.id}`, { method: 'DELETE' });
       if (res.ok) {
-        setRows([]);
-        setStatusMsg('🗑️ Semua data Visit Collection telah dihapus.');
+        setAllRows([]);
+        setStatusMsg('🗑️ Seluruh data Visit Collection telah dihapus.');
       }
     } catch (err) {
       alert('❌ Gagal menghapus: ' + err.message);
@@ -295,9 +358,33 @@ export default function VisitCollectionPage() {
 
   if (!user) return null;
 
+  // Bangun daftar tanggal unik (terbaru di atas) beserta status Pagi & Sore
+  const dateMap = new Map();
+  for (const r of allRows) {
+    const dk = r.tanggal_key;
+    if (!dateMap.has(dk)) {
+      dateMap.set(dk, { tanggal: dk, pagiCount: 0, soreCount: 0, periode: r.periode, posisi: r.posisi_info });
+    }
+    const entry = dateMap.get(dk);
+    if (r.sesi_label === 'Sore') entry.soreCount += 1;
+    else entry.pagiCount += 1;
+  }
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  if (!dateMap.has(todayKey)) {
+    dateMap.set(todayKey, { tanggal: todayKey, pagiCount: 0, soreCount: 0, periode, posisi: posisiInfo });
+  }
+
+  const dateList = [...dateMap.values()].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+
+  // Baris yang tampil untuk (selectedTanggal, selectedSesi) yang sedang diklik
+  const activeRows = allRows.filter(
+    (r) => r.tanggal_key === selectedTanggal && r.sesi_label === selectedSesi
+  );
+
   const grouped = {};
   const datelOrder = [];
-  for (const r of rows) {
+  for (const r of activeRows) {
     const d = normalizeDatel(r.datel);
     if (!grouped[d]) {
       grouped[d] = {
@@ -314,7 +401,7 @@ export default function VisitCollectionPage() {
     grouped[d].total.lunas += Number(r.lunas) || 0;
   }
 
-  const grandTotal = rows.reduce(
+  const grandTotal = activeRows.reduce(
     (acc, r) => ({
       pickup: acc.pickup + (Number(r.pickup) || 0),
       dikunjungi: acc.dikunjungi + (Number(r.dikunjungi) || 0),
@@ -352,10 +439,18 @@ export default function VisitCollectionPage() {
 
               <button
                 type="button"
-                onClick={() => setShowModal(true)}
-                className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm"
+                onClick={() => openModalForSession('Pagi')}
+                className="text-xs bg-amber-500 hover:bg-amber-600 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
               >
-                📸 Upload Screenshot (OCR)
+                ☀️ Input Pagi (OCR)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openModalForSession('Sore')}
+                className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
+              >
+                🌇 Input Sore (OCR)
               </button>
 
               <button
@@ -369,24 +464,124 @@ export default function VisitCollectionPage() {
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 mt-6 mb-10">
+        <main className="max-w-7xl mx-auto px-4 mt-6 mb-10 space-y-5">
           {statusMsg && (
-            <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold px-4 py-2.5 rounded-xl">
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold px-4 py-2.5 rounded-xl">
               {statusMsg}
             </div>
           )}
 
+          {/* List Tanggal -> Klik Pagi atau Sore untuk memunculkan data */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
+              <div>
+                <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
+                  Riwayat Tanggal &amp; Sesi Visit Collection (Klik Pagi / Sore untuk Menampilkan)
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Setiap tanggal menyimpan dua data terpisah: <b>Pagi</b> dan <b>Sore</b>.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-bold text-slate-600">Pilih Tanggal:</label>
+                <input
+                  type="date"
+                  value={selectedTanggal}
+                  onChange={(e) => {
+                    const val = normalizeDateKey(e.target.value);
+                    setSelectedTanggal(val);
+                    setTanggalInput(val);
+                  }}
+                  className="text-xs border rounded-lg px-2.5 py-1.5 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {dateList.map((item) => {
+                const isPagiActive = selectedTanggal === item.tanggal && selectedSesi === 'Pagi';
+                const isSoreActive = selectedTanggal === item.tanggal && selectedSesi === 'Sore';
+
+                return (
+                  <div
+                    key={item.tanggal}
+                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 flex flex-col justify-between gap-2.5"
+                  >
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-extrabold text-slate-900">
+                        📅 {formatTanggalIndo(item.tanggal)}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">{item.tanggal}</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTanggal(item.tanggal);
+                          setSelectedSesi('Pagi');
+                        }}
+                        className={`text-left px-3 py-2 rounded-lg border text-xs transition ${
+                          isPagiActive
+                            ? 'bg-amber-500 text-white border-amber-600 font-extrabold shadow-sm'
+                            : 'bg-white hover:bg-amber-50 text-slate-800 border-slate-200 font-bold'
+                        }`}
+                      >
+                        <div>☀️ Pagi</div>
+                        <div className={`text-[10px] mt-0.5 ${isPagiActive ? 'text-amber-100' : 'text-slate-500'}`}>
+                          {item.pagiCount > 0 ? `${item.pagiCount} baris data` : 'Kosong'}
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTanggal(item.tanggal);
+                          setSelectedSesi('Sore');
+                        }}
+                        className={`text-left px-3 py-2 rounded-lg border text-xs transition ${
+                          isSoreActive
+                            ? 'bg-indigo-600 text-white border-indigo-700 font-extrabold shadow-sm'
+                            : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-200 font-bold'
+                        }`}
+                      >
+                        <div>🌇 Sore</div>
+                        <div className={`text-[10px] mt-0.5 ${isSoreActive ? 'text-indigo-100' : 'text-slate-500'}`}>
+                          {item.soreCount > 0 ? `${item.soreCount} baris data` : 'Kosong'}
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Tabel Data Snapshot Aktif */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2 bg-white">
               <div>
                 <h1 className="text-base md:text-lg font-black text-slate-900">
-                  Update Performansi Visit Collection — Periode {periode}
+                  Update Performansi Visit Collection — {formatTanggalIndo(selectedTanggal)} ({selectedSesi})
                 </h1>
-                <p className="text-xs text-slate-500">{posisiInfo}</p>
+                <p className="text-xs text-slate-500">
+                  Periode {periode} • {posisiInfo}
+                </p>
               </div>
-              <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
-                {rows.length} Baris TELDA
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
+                  {activeRows.length} Baris TELDA
+                </span>
+                {activeRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteSelectedSnapshot}
+                    className="text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1 rounded-lg"
+                  >
+                    Hapus Sesi {selectedSesi} Ini
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -406,7 +601,8 @@ export default function VisitCollectionPage() {
                   {datelOrder.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-8 text-center text-slate-500">
-                        Belum ada data performa. Klik <b>📸 Upload Screenshot (OCR)</b> di atas lalu pilih foto screenshot tabel.
+                        Belum ada data untuk <b>{formatTanggalIndo(selectedTanggal)}</b> sesi <b>{selectedSesi}</b>.
+                        Klik <b>☀️ Input Pagi (OCR)</b> atau <b>🌇 Input Sore (OCR)</b> di atas.
                       </td>
                     </tr>
                   ) : (
@@ -443,7 +639,7 @@ export default function VisitCollectionPage() {
                     })
                   )}
                 </tbody>
-                {rows.length > 0 && (
+                {activeRows.length > 0 && (
                   <tfoot>
                     <tr className="bg-[#f3cccc] font-extrabold text-slate-900 border-t-2 border-slate-400">
                       <td className="py-2 px-3 border border-slate-300">Grand Total</td>
@@ -464,33 +660,47 @@ export default function VisitCollectionPage() {
         </main>
       </div>
 
+      {/* Modal Upload Screenshot OCR per Tanggal & Sesi */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="bg-[#1b365d] text-white px-5 py-3.5 flex justify-between items-center">
-              <h2 className="text-sm font-bold">Scan Screenshot Tabel Visit Collection (OCR)</h2>
+              <h2 className="text-sm font-bold">
+                Scan Screenshot OCR — {formatTanggalIndo(tanggalInput)} ({sesiInput})
+              </h2>
               <button type="button" onClick={() => setShowModal(false)} className="text-white/80 hover:text-white">
                 ✖
               </button>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Tanggal Laporan</label>
+                  <input
+                    type="date"
+                    value={tanggalInput}
+                    onChange={(e) => setTanggalInput(normalizeDateKey(e.target.value))}
+                    className="w-full border rounded-lg p-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Sesi (Pagi / Sore)</label>
+                  <select
+                    value={sesiInput}
+                    onChange={(e) => setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi')}
+                    className="w-full border rounded-lg p-2 bg-white font-bold"
+                  >
+                    <option value="Pagi">☀️ Pagi</option>
+                    <option value="Sore">🌇 Sore</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Periode</label>
                   <input
                     type="text"
                     value={periode}
                     onChange={(e) => setPeriode(e.target.value)}
-                    className="w-full border rounded-lg p-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Keterangan Posisi / Witel</label>
-                  <input
-                    type="text"
-                    value={posisiInfo}
-                    onChange={(e) => setPosisiInfo(e.target.value)}
                     className="w-full border rounded-lg p-2"
                   />
                 </div>
@@ -504,6 +714,16 @@ export default function VisitCollectionPage() {
                     className="w-full border rounded-lg p-1.5 text-[11px] bg-slate-50"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Keterangan Posisi / Witel</label>
+                <input
+                  type="text"
+                  value={posisiInfo}
+                  onChange={(e) => setPosisiInfo(e.target.value)}
+                  className="w-full border rounded-lg p-2"
+                />
               </div>
 
               {ocrLoading && (

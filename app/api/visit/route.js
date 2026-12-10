@@ -3,6 +3,12 @@ import { sql } from '../../../lib/db';
 import { NextResponse } from 'next/server';
 
 const toInt = (v) => Math.max(0, parseInt(String(v ?? 0).replace(/\D/g, ''), 10) || 0);
+const toDate = (v) => {
+  const s = String(v ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  return new Date().toISOString().slice(0, 10);
+};
+const toSesi = (v) => (String(v ?? '').trim().toLowerCase() === 'sore' ? 'Sore' : 'Pagi');
 
 export async function GET(request) {
   try {
@@ -12,13 +18,29 @@ export async function GET(request) {
       return NextResponse.json({ message: 'User ID diperlukan' }, { status: 400 });
     }
 
-    const rows = await sql`
-      SELECT id, user_id, periode, posisi_info, datel, nama_telda,
-             pickup, dikunjungi, bertemu, janji_bayar, lunas, sort_order, created_at
-      FROM visit_collection
-      WHERE user_id = ${userId}
-      ORDER BY sort_order ASC, id ASC
-    `;
+    const tanggal = searchParams.get('tanggal');
+    const sesi = searchParams.get('sesi');
+
+    let rows;
+    if (tanggal && sesi) {
+      rows = await sql`
+        SELECT id, user_id, periode, posisi_info, tanggal_laporan, sesi, datel, nama_telda,
+               pickup, dikunjungi, bertemu, janji_bayar, lunas, sort_order, created_at
+        FROM visit_collection
+        WHERE user_id = ${userId}
+          AND tanggal_laporan = ${toDate(tanggal)}::date
+          AND sesi = ${toSesi(sesi)}
+        ORDER BY sort_order ASC, id ASC
+      `;
+    } else {
+      rows = await sql`
+        SELECT id, user_id, periode, posisi_info, tanggal_laporan, sesi, datel, nama_telda,
+               pickup, dikunjungi, bertemu, janji_bayar, lunas, sort_order, created_at
+        FROM visit_collection
+        WHERE user_id = ${userId}
+        ORDER BY tanggal_laporan DESC, CASE WHEN sesi = 'Sore' THEN 2 ELSE 1 END DESC, sort_order ASC, id ASC
+      `;
+    }
 
     return NextResponse.json({ data: rows }, { status: 200 });
   } catch (err) {
@@ -39,6 +61,8 @@ export async function POST(request) {
 
     const periode = String(body?.periode || 'November 2026').trim();
     const posisiInfo = String(body?.posisiInfo || 'Witel Priangan Timur').trim();
+    const tanggalLaporan = toDate(body?.tanggalLaporan);
+    const sesi = toSesi(body?.sesi);
 
     if (Array.isArray(body?.items)) {
       const cleanItems = body.items
@@ -58,15 +82,24 @@ export async function POST(request) {
         return NextResponse.json({ message: 'Tidak ada baris data valid' }, { status: 400 });
       }
 
-      await sql`DELETE FROM visit_collection WHERE user_id = ${userId}`;
+      // Ganti hanya snapshot pada (user_id, tanggal_laporan, sesi) yang sama
+      await sql`
+        DELETE FROM visit_collection
+        WHERE user_id = ${userId}
+          AND tanggal_laporan = ${tanggalLaporan}::date
+          AND sesi = ${sesi}
+      `;
 
       await sql`
         INSERT INTO visit_collection
-          (user_id, periode, posisi_info, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, sort_order)
+          (user_id, periode, posisi_info, tanggal_laporan, sesi, datel, nama_telda,
+           pickup, dikunjungi, bertemu, janji_bayar, lunas, sort_order)
         SELECT
           ${userId}::int,
           ${periode}::text,
           ${posisiInfo}::text,
+          ${tanggalLaporan}::date,
+          ${sesi}::text,
           t.datel,
           t.nama_telda,
           t.pickup,
@@ -87,34 +120,18 @@ export async function POST(request) {
         ) AS t(datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, sort_order)
       `;
 
-      return NextResponse.json({ message: 'Data Visit Collection tersimpan', count: cleanItems.length }, { status: 201 });
+      return NextResponse.json(
+        {
+          message: `Snapshot ${tanggalLaporan} (${sesi}) tersimpan`,
+          count: cleanItems.length,
+          tanggalLaporan,
+          sesi,
+        },
+        { status: 201 }
+      );
     }
 
-    const namaTelda = String(body?.nama_telda || '').trim();
-    if (!namaTelda) {
-      return NextResponse.json({ message: 'Nama TELDA wajib diisi' }, { status: 400 });
-    }
-
-    const [created] = await sql`
-      INSERT INTO visit_collection
-        (user_id, periode, posisi_info, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, sort_order)
-      VALUES (
-        ${userId},
-        ${periode},
-        ${posisiInfo},
-        ${String(body?.datel || 'LAINNYA').trim().toUpperCase()},
-        ${namaTelda},
-        ${toInt(body?.pickup)},
-        ${toInt(body?.dikunjungi)},
-        ${toInt(body?.bertemu)},
-        ${toInt(body?.janji_bayar)},
-        ${toInt(body?.lunas)},
-        ${toInt(body?.sort_order)}
-      )
-      RETURNING *
-    `;
-
-    return NextResponse.json({ data: created }, { status: 201 });
+    return NextResponse.json({ message: 'Payload items wajib berupa array' }, { status: 400 });
   } catch (err) {
     return NextResponse.json(
       { message: err?.message || 'Gagal menyimpan data Visit Collection' },
@@ -129,6 +146,19 @@ export async function DELETE(request) {
     const clearAllUserId = Number(searchParams.get('clearAllUserId'));
     if (!clearAllUserId) {
       return NextResponse.json({ message: 'clearAllUserId diperlukan' }, { status: 400 });
+    }
+
+    const tanggal = searchParams.get('tanggal');
+    const sesi = searchParams.get('sesi');
+
+    if (tanggal && sesi) {
+      await sql`
+        DELETE FROM visit_collection
+        WHERE user_id = ${clearAllUserId}
+          AND tanggal_laporan = ${toDate(tanggal)}::date
+          AND sesi = ${toSesi(sesi)}
+      `;
+      return NextResponse.json({ message: `Snapshot ${tanggal} (${sesi}) dihapus` }, { status: 200 });
     }
 
     await sql`DELETE FROM visit_collection WHERE user_id = ${clearAllUserId}`;
