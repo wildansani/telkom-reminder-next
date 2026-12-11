@@ -1,8 +1,7 @@
 ﻿'use client';
-import { useState, useEffect, Fragment } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { recognize } from 'tesseract.js';
 import { TelkomLogo, TelkomFooter } from '../../../components/TelkomBrand';
 
 const KNOWN_DATELS = [
@@ -15,8 +14,6 @@ const KNOWN_DATELS = [
   'SINGAPARNA',
   'TASIKMALAYA',
 ];
-
-const toInt = (v) => Math.max(0, parseInt(String(v ?? 0).replace(/\D/g, ''), 10) || 0);
 
 function normalizeDateKey(val) {
   const s = String(val ?? '').slice(0, 10);
@@ -36,84 +33,118 @@ function formatTanggalIndo(dateKey) {
   });
 }
 
-function fuzzyMatchDatel(str) {
-  const up = String(str || '').toUpperCase().replace(/[^A-Z]/g, '');
+function calcAchPct(lunas, pickup) {
+  const l = Number(lunas || 0);
+  const p = Number(pickup || 0);
+  if (p <= 0) return '0%';
+  return `${Math.round((l / p) * 100)}%`;
+}
+
+function detectDatelHeader(text) {
+  const up = String(text || '').toUpperCase().replace(/[^A-Z\s]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!up) return null;
   for (const d of KNOWN_DATELS) {
-    if (up.includes(d)) return d;
+    if (up === d || up.startsWith(d + ' ')) return d;
   }
-  if (up.includes('BANJ')) return 'BANJAR';
-  if (up.includes('CIREB')) return 'CIREBON';
-  if (up.includes('GARU')) return 'GARUT';
-  if (up.includes('INDRAM')) return 'INDRAMAYU';
-  if (up.includes('KUNING')) return 'KUNINGAN';
-  if (up.includes('MAJAL')) return 'MAJALENGKA';
-  if (up.includes('SINGAP')) return 'SINGAPARNA';
-  if (up.includes('TASIK')) return 'TASIKMALAYA';
   return null;
 }
 
-function normalizeDatel(raw) {
-  return (
-    fuzzyMatchDatel(raw) ||
-    String(raw || '')
-      .toUpperCase()
-      .replace(/[^A-Z\s]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim() ||
-    'LAINNYA'
-  );
-}
-
-function cleanTeldaName(rawName) {
-  const tokens = String(rawName || '')
-    .replace(/[|~`^*_+=<>[\]{}\\]/g, ' ')
-    .split(/\s+/)
+function parsePastedVisitText(rawText) {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
     .filter(Boolean);
 
-  const filtered = tokens.filter((tok, i) => {
-    const isPureNum = /^[0-9OoIl|]+$/.test(tok);
-    if (!isPureNum) return true;
-    return i > 0 && i < tokens.length - 1;
-  });
+  const items = [];
+  let currentDatel = 'BANJAR';
 
-  return filtered.join(' ').replace(/\s+/g, ' ').trim();
-}
+  for (const line of lines) {
+    const lower = line.toLowerCase();
+    if (
+      lower.includes('update performansi') ||
+      lower.includes('periode ') ||
+      lower.includes('witel priangan') ||
+      lower.includes('grand total') ||
+      (lower.includes('telda') && lower.includes('pickup'))
+    ) {
+      continue;
+    }
 
-async function prepareOcrCanvasImage(file, scaleFactor = 2.5, contrastFilter = 'contrast(1.35) brightness(1.05)') {
-  return new Promise((resolve) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scaleFactor);
-        canvas.height = Math.round(img.height * scaleFactor);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          URL.revokeObjectURL(url);
-          resolve(file);
-          return;
-        }
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.filter = contrastFilter;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => {
-          URL.revokeObjectURL(url);
-          resolve(blob || file);
-        }, 'image/png');
-      } catch {
-        URL.revokeObjectURL(url);
-        resolve(file);
+    // Jika baris dipisah Tab (copy dari Excel/Sheets)
+    if (line.includes('\t')) {
+      const cells = line.split('\t').map((c) => c.trim());
+      const firstUp = String(cells[0] || '').toUpperCase();
+      const matchedDatel = detectDatelHeader(firstUp);
+
+      if (matchedDatel) {
+        currentDatel = matchedDatel;
+        // Jika baris Datel hanya ringkasan grup (seperti BANJAR 10 10 10 0 3 60%), lewati agar tidak dobel dengan baris TELDA
+        continue;
       }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(file);
-    };
-    img.src = url;
-  });
+
+      const namaTelda = String(cells[0] || '').trim();
+      if (!namaTelda || /^\d+$/.test(namaTelda)) continue;
+
+      const pickup = Number(String(cells[1] || '0').replace(/[^0-9]/g, '')) || 0;
+      const dikunjungi = Number(String(cells[2] || '0').replace(/[^0-9]/g, '')) || 0;
+      const bertemu = Number(String(cells[3] || '0').replace(/[^0-9]/g, '')) || 0;
+      const janjiBayar = Number(String(cells[4] || '0').replace(/[^0-9]/g, '')) || 0;
+      const lunas = Number(String(cells[5] || '0').replace(/[^0-9]/g, '')) || 0;
+
+      items.push({
+        datel: currentDatel,
+        nama_telda: namaTelda,
+        pickup,
+        dikunjungi,
+        bertemu,
+        janji_bayar: janjiBayar,
+        lunas,
+      });
+      continue;
+    }
+
+    // Jika baris dipisah spasi (copy dari pesan WA/Telegram/tabel teks)
+    const tokens = line.split(/\s+/).filter(Boolean);
+    const nums = [];
+    let splitIdx = tokens.length;
+
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      const tok = tokens[i];
+      if (i === tokens.length - 1 && tok.endsWith('%')) {
+        splitIdx = i;
+        continue;
+      }
+      if (/^\d{1,4}$/.test(tok)) {
+        nums.unshift(Number(tok));
+        splitIdx = i;
+      } else {
+        break;
+      }
+    }
+
+    const prefix = tokens.slice(0, splitIdx).join(' ').trim();
+    const matchedDatel = detectDatelHeader(prefix);
+
+    if (matchedDatel) {
+      currentDatel = matchedDatel;
+      continue;
+    }
+
+    if (nums.length >= 5 && prefix && !/^\d+$/.test(prefix)) {
+      const five = nums.slice(-5);
+      items.push({
+        datel: currentDatel,
+        nama_telda: prefix,
+        pickup: five[0],
+        dikunjungi: five[1],
+        bertemu: five[2],
+        janji_bayar: five[3],
+        lunas: five[4],
+      });
+    }
+  }
+
+  return items;
 }
 
 export default function VisitCollectionPage() {
@@ -124,18 +155,11 @@ export default function VisitCollectionPage() {
   const [selectedTanggal, setSelectedTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedSesi, setSelectedSesi] = useState('Pagi');
 
+  const [showModal, setShowModal] = useState(false);
   const [tanggalInput, setTanggalInput] = useState(() => new Date().toISOString().slice(0, 10));
   const [sesiInput, setSesiInput] = useState('Pagi');
-  const [periode, setPeriode] = useState('November 2026');
-  const [posisiInfo, setPosisiInfo] = useState('Witel Priangan Timur • Posisi 24 November 2026');
-  const [achMode, setAchMode] = useState('target5');
-
-  const [showModal, setShowModal] = useState(false);
-  const [ocrLoading, setOcrLoading] = useState(false);
-  const [ocrProgress, setOcrProgress] = useState(0);
-  const [previewSrc, setPreviewSrc] = useState('');
+  const [pasteText, setPasteText] = useState('');
   const [draftItems, setDraftItems] = useState([]);
-
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
@@ -147,37 +171,27 @@ export default function VisitCollectionPage() {
     }
     const parsed = JSON.parse(saved);
     setUser(parsed);
-    loadAllRows(parsed.id);
+    loadRows(parsed.id);
   }, [router]);
 
-  useEffect(() => {
-    return () => {
-      if (previewSrc && previewSrc.startsWith('blob:')) {
-        URL.revokeObjectURL(previewSrc);
-      }
-    };
-  }, [previewSrc]);
-
-  const loadAllRows = async (userId, targetTanggal = null, targetSesi = null) => {
+  const loadRows = async (userId, targetTgl = null, targetSesi = null) => {
     try {
       const res = await fetch(`/api/visit?userId=${userId}`);
       const json = await res.json();
       if (res.ok) {
         const list = (json.data || []).map((r) => ({
           ...r,
-          tanggal_key: normalizeDateKey(r.tanggal_laporan),
+          tanggal_key: normalizeDateKey(r.tanggal_visit),
           sesi_label: r.sesi === 'Sore' ? 'Sore' : 'Pagi',
         }));
         setAllRows(list);
 
-        if (targetTanggal && targetSesi) {
-          setSelectedTanggal(targetTanggal);
+        if (targetTgl && targetSesi) {
+          setSelectedTanggal(targetTgl);
           setSelectedSesi(targetSesi);
         } else if (list.length > 0) {
           setSelectedTanggal(list[0].tanggal_key);
           setSelectedSesi(list[0].sesi_label);
-          if (list[0].periode) setPeriode(list[0].periode);
-          if (list[0].posisi_info) setPosisiInfo(list[0].posisi_info);
         }
       }
     } catch (err) {
@@ -185,126 +199,40 @@ export default function VisitCollectionPage() {
     }
   };
 
-  const calcAch = (lunas, pickup) => {
-    const l = Number(lunas) || 0;
-    const p = Number(pickup) || 0;
-    if (achMode === 'pickup') {
-      return p > 0 ? `${Math.round((l / p) * 100)}%` : '0%';
-    }
-    return `${Math.round((l / 5) * 100)}%`;
-  };
-
-  const resetModalDraft = () => {
-    setPreviewSrc((prev) => {
-      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
-      return '';
-    });
-    setDraftItems([]);
-  };
-
-  const openModalForSession = (sesiPreset = 'Pagi') => {
-    resetModalDraft();
+  const openPasteModal = (sesiPreset = 'Pagi') => {
     setTanggalInput(selectedTanggal || new Date().toISOString().slice(0, 10));
     setSesiInput(sesiPreset);
+    setPasteText('');
+    setDraftItems([]);
     setShowModal(true);
   };
 
-  const parseOcrLinesToItems = (text) => {
-    const lines = String(text || '').split(/\r?\n/);
-    const parsed = [];
-    let currentDatel = 'BANJAR';
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      const lower = line.toLowerCase();
-      if (
-        lower.includes('update performansi') ||
-        lower.includes('witel priangan') ||
-        lower.includes('grand total') ||
-        (lower.includes('telda') && lower.includes('pickup') && lower.includes('lunas'))
-      ) {
-        continue;
-      }
-      const tokens = line.split(/\s+/).filter(Boolean);
-      const numericTokens = [];
-      let splitIndex = tokens.length;
-      for (let idx = tokens.length - 1; idx >= 0; idx--) {
-        const tok = tokens[idx];
-        if (idx === tokens.length - 1 && tok.endsWith('%')) {
-          splitIndex = idx;
-          continue;
-        }
-        const normalizedNum = tok
-          .replace(/[Oo]/g, '0')
-          .replace(/[Il|]/g, '1')
-          .replace(/[^0-9]/g, '');
-        if (normalizedNum.length > 0 && normalizedNum.length <= 4) {
-          numericTokens.unshift(parseInt(normalizedNum, 10) || 0);
-          splitIndex = idx;
-        } else {
-          break;
-        }
-      }
-      const prefixText = tokens.slice(0, splitIndex).join(' ').trim();
-      const matchedKnownDatel = fuzzyMatchDatel(prefixText) || fuzzyMatchDatel(line);
-      if (matchedKnownDatel && numericTokens.length <= 6) {
-        currentDatel = matchedKnownDatel;
-        continue;
-      }
-      if (numericTokens.length === 0) {
-        if (prefixText.length >= 3 && prefixText.length <= 25) {
-          currentDatel = normalizeDatel(prefixText);
-        }
-        continue;
-      }
-      if (numericTokens.length >= 3) {
-        const takeCount = Math.min(5, numericTokens.length);
-        const tailNums = numericTokens.slice(-takeCount);
-        // Pad ke 5 kolom [pickup, dikunjungi, bertemu, janji_bayar, lunas] jika OCR kehilangan 1-2 angka
-        const fiveCols =
-          takeCount === 5
-            ? tailNums
-            : [...Array(5 - takeCount).fill(0), ...tailNums];
-        const extraLeadingNums = numericTokens.slice(0, -takeCount);
-        const namaParts = [...tokens.slice(0, splitIndex), ...extraLeadingNums.map(String)];
-        const namaTelda = cleanTeldaName(namaParts.join(' '));
-        if (namaTelda && !/^\d+$/.test(namaTelda)) {
-          parsed.push({
-            datel: currentDatel,
-            nama_telda: namaTelda,
-            pickup: fiveCols[0],
-            dikunjungi: fiveCols[1],
-            bertemu: fiveCols[2],
-            janji_bayar: fiveCols[3],
-            lunas: fiveCols[4],
-          });
-        }
-      }
-    }
-    return parsed;
-  };  // Gabungkan 2 pass OCR (kontras standar vs kontras tinggi) agar baris yang terlewat di pass 1 bisa terambil
-  const mergeMultiPassItems = (primaryList, secondaryList) => {
-    const merged = [...primaryList];
-    const seenKeys = new Set(
-      primaryList.map((x) => `${normalizeDatel(x.datel)}|${String(x.nama_telda || '').toLowerCase().slice(0, 6)}`)
-    );
-
-    for (const item of secondaryList) {
-      const key = `${normalizeDatel(item.datel)}|${String(item.nama_telda || '').toLowerCase().slice(0, 6)}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        merged.push(item);
-      }
-    }
-    return merged;
+  const handlePasteChange = (val) => {
+    setPasteText(val);
+    setDraftItems(parsePastedVisitText(val));
   };
 
-  const saveItemsDirect = async (itemsToSave, tglSave, sesiSave) => {
-    const validItems = itemsToSave.filter((it) => String(it.nama_telda || '').trim().length > 0);
-    if (validItems.length === 0) {
-      alert('Tidak ada baris data yang terbaca dari screenshot.');
+  const updateDraftCell = (index, field, value) => {
+    setDraftItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== index) return row;
+        if (['pickup', 'dikunjungi', 'bertemu', 'janji_bayar', 'lunas'].includes(field)) {
+          return { ...row, [field]: Number(value) || 0 };
+        }
+        return { ...row, [field]: value };
+      })
+    );
+  };
+
+  const handleSave = async () => {
+    const valid = draftItems.filter((it) => String(it.nama_telda || '').trim().length > 0);
+    if (valid.length === 0) {
+      alert('Tempelkan data Visit Collection terlebih dahulu.');
       return;
     }
+
+    const tglSave = normalizeDateKey(tanggalInput);
+    const sesiSave = sesiInput === 'Sore' ? 'Sore' : 'Pagi';
 
     setSaving(true);
     try {
@@ -313,20 +241,19 @@ export default function VisitCollectionPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: user.id,
-          periode,
-          posisiInfo,
-          tanggalLaporan: tglSave,
+          tanggalVisit: tglSave,
           sesi: sesiSave,
-          items: validItems,
+          items: valid,
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.message || 'Gagal menyimpan data');
+      if (!res.ok) throw new Error(json.message || 'Gagal menyimpan');
 
-      resetModalDraft();
       setShowModal(false);
-      setStatusMsg(`✅ Otomatis tersimpan: ${formatTanggalIndo(tglSave)} • Sesi ${sesiSave} (${json.count || validItems.length} baris).`);
-      await loadAllRows(user.id, tglSave, sesiSave);
+      setPasteText('');
+      setDraftItems([]);
+      setStatusMsg(`✅ Tersimpan: ${formatTanggalIndo(tglSave)} (${sesiSave}) — ${valid.length} baris TELDA.`);
+      await loadRows(user.id, tglSave, sesiSave);
     } catch (err) {
       alert('❌ Gagal menyimpan: ' + err.message);
     } finally {
@@ -334,89 +261,16 @@ export default function VisitCollectionPage() {
     }
   };
 
-  const handleImageChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (previewSrc && previewSrc.startsWith('blob:')) {
-      URL.revokeObjectURL(previewSrc);
-    }
-    setPreviewSrc(URL.createObjectURL(file));
-
-    setOcrLoading(true);
-    setOcrProgress(10);
-    setStatusMsg('');
-
-    try {
-      const imgPass1 = await prepareOcrCanvasImage(file, 2.5, 'contrast(1.3) brightness(1.05)');
-      const res1 = await recognize(imgPass1, 'eng', {
-        tessedit_pageseg_mode: '6',
-        logger: (m) => {
-          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-            setOcrProgress(Math.min(55, 10 + Math.round(m.progress * 45)));
-          }
-        },
-      });
-
-      const imgPass2 = await prepareOcrCanvasImage(file, 3.0, 'grayscale() contrast(1.6) brightness(1.08)');
-      const res2 = await recognize(imgPass2, 'eng', {
-        tessedit_pageseg_mode: '4',
-        logger: (m) => {
-          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-            setOcrProgress(Math.min(95, 55 + Math.round(m.progress * 40)));
-          }
-        },
-      });
-
-      const list1 = parseOcrLinesToItems(res1?.data?.text || '');
-      const list2 = parseOcrLinesToItems(res2?.data?.text || '');
-      const combined = mergeMultiPassItems(list1, list2);
-
-      setDraftItems(combined);
-      setOcrProgress(100);
-
-      if (combined.length === 0) {
-        setStatusMsg('⚠️ OCR belum menemukan baris angka pada gambar. Coba gunakan screenshot yang lebih jelas.');
-      } else {
-        setStatusMsg(`✅ OCR membaca ${combined.length} baris untuk ${formatTanggalIndo(tanggalInput)} (${sesiInput}).`);
-      }
-    } catch (err) {
-      alert('❌ Gagal scan OCR: ' + (err?.message || err));
-    } finally {
-      setOcrLoading(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleSaveDraft = async () => {
-    const tglSave = normalizeDateKey(tanggalInput);
-    const sesiSave = sesiInput === 'Sore' ? 'Sore' : 'Pagi';
-    await saveItemsDirect(draftItems, tglSave, sesiSave);
-  };
-
-  const handleDeleteSelectedSnapshot = async () => {
-    if (!confirm(`Hapus data snapshot ${formatTanggalIndo(selectedTanggal)} (${selectedSesi})?`)) return;
+  const handleDeleteSnapshot = async () => {
+    if (!confirm(`Hapus data Visit Collection ${formatTanggalIndo(selectedTanggal)} (${selectedSesi})?`)) return;
     try {
       const res = await fetch(
         `/api/visit?clearAllUserId=${user.id}&tanggal=${encodeURIComponent(selectedTanggal)}&sesi=${encodeURIComponent(selectedSesi)}`,
         { method: 'DELETE' }
       );
       if (res.ok) {
-        setStatusMsg(`🗑️ Snapshot ${formatTanggalIndo(selectedTanggal)} (${selectedSesi}) dihapus.`);
-        await loadAllRows(user.id);
-      }
-    } catch (err) {
-      alert('❌ Gagal menghapus: ' + err.message);
-    }
-  };
-
-  const handleClearAll = async () => {
-    if (!confirm('Hapus SELURUH riwayat data Visit Collection dari semua tanggal & sesi?')) return;
-    try {
-      const res = await fetch(`/api/visit?clearAllUserId=${user.id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setAllRows([]);
-        setStatusMsg('🗑️ Seluruh data Visit Collection telah dihapus.');
+        setStatusMsg('🗑️ Sesi terpilih dihapus.');
+        await loadRows(user.id);
       }
     } catch (err) {
       alert('❌ Gagal menghapus: ' + err.message);
@@ -429,7 +283,7 @@ export default function VisitCollectionPage() {
   for (const r of allRows) {
     const dk = r.tanggal_key;
     if (!dateMap.has(dk)) {
-      dateMap.set(dk, { tanggal: dk, pagiCount: 0, soreCount: 0, periode: r.periode, posisi: r.posisi_info });
+      dateMap.set(dk, { tanggal: dk, pagiCount: 0, soreCount: 0 });
     }
     const entry = dateMap.get(dk);
     if (r.sesi_label === 'Sore') entry.soreCount += 1;
@@ -438,130 +292,108 @@ export default function VisitCollectionPage() {
 
   const todayKey = new Date().toISOString().slice(0, 10);
   if (!dateMap.has(todayKey)) {
-    dateMap.set(todayKey, { tanggal: todayKey, pagiCount: 0, soreCount: 0, periode, posisi: posisiInfo });
+    dateMap.set(todayKey, { tanggal: todayKey, pagiCount: 0, soreCount: 0 });
   }
-
   const dateList = [...dateMap.values()].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
 
   const activeRows = allRows.filter(
     (r) => r.tanggal_key === selectedTanggal && r.sesi_label === selectedSesi
   );
 
-  const grouped = {};
-  const datelOrder = [];
+  const groupedByDatel = new Map();
   for (const r of activeRows) {
-    const d = normalizeDatel(r.datel);
-    if (!grouped[d]) {
-      grouped[d] = {
-        rows: [],
-        total: { pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 },
-      };
-      datelOrder.push(d);
-    }
-    grouped[d].rows.push(r);
-    grouped[d].total.pickup += Number(r.pickup) || 0;
-    grouped[d].total.dikunjungi += Number(r.dikunjungi) || 0;
-    grouped[d].total.bertemu += Number(r.bertemu) || 0;
-    grouped[d].total.janji_bayar += Number(r.janji_bayar) || 0;
-    grouped[d].total.lunas += Number(r.lunas) || 0;
+    const d = String(r.datel || 'LAINNYA').toUpperCase();
+    if (!groupedByDatel.has(d)) groupedByDatel.set(d, []);
+    groupedByDatel.get(d).push(r);
   }
 
-  const grandTotal = activeRows.reduce(
+  const datelOrder = [
+    ...KNOWN_DATELS.filter((d) => groupedByDatel.has(d)),
+    ...[...groupedByDatel.keys()].filter((d) => !KNOWN_DATELS.includes(d)),
+  ];
+
+  const grandTotals = activeRows.reduce(
     (acc, r) => ({
-      pickup: acc.pickup + (Number(r.pickup) || 0),
-      dikunjungi: acc.dikunjungi + (Number(r.dikunjungi) || 0),
-      bertemu: acc.bertemu + (Number(r.bertemu) || 0),
-      janji_bayar: acc.janji_bayar + (Number(r.janji_bayar) || 0),
-      lunas: acc.lunas + (Number(r.lunas) || 0),
+      pickup: acc.pickup + Number(r.pickup || 0),
+      dikunjungi: acc.dikunjungi + Number(r.dikunjungi || 0),
+      bertemu: acc.bertemu + Number(r.bertemu || 0),
+      janji_bayar: acc.janji_bayar + Number(r.janji_bayar || 0),
+      lunas: acc.lunas + Number(r.lunas || 0),
     }),
     { pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 }
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
+    <div className="min-h-screen bg-[#f4f6f9] flex flex-col justify-between text-slate-900">
       <div>
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#E30613] via-[#b8000b] to-[#0B192C]" />
+
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
           <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-3">
             <div className="flex items-center gap-3">
               <TelkomLogo />
+              <div className="hidden sm:block h-6 w-px bg-slate-200" />
+              <div className="hidden sm:block">
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-[#E30613]">
+                  Enterprise &amp; Business Service
+                </div>
+                <div className="text-xs font-black text-[#0B192C]">Performansi Visit Collection</div>
+              </div>
               <Link
                 href="/dashboard"
-                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1.5 rounded-lg"
+                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1.5 rounded-lg border border-slate-200"
               >
                 ← Dashboard
               </Link>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={achMode}
-                onChange={(e) => setAchMode(e.target.value)}
-                className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white font-semibold text-slate-700"
-              >
-                <option value="target5">ACH%: Lunas / 5 (Pola Gambar)</option>
-                <option value="pickup">ACH%: Lunas / Pickup</option>
-              </select>
-
               <button
                 type="button"
-                onClick={() => openModalForSession('Pagi')}
-                className="text-xs bg-amber-500 hover:bg-amber-600 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
+                onClick={() => openPasteModal('Pagi')}
+                className="text-xs bg-[#0B192C] hover:bg-[#162b4a] text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
               >
-                ☀️ Input Pagi (OCR)
+                📋 Paste Data Pagi
               </button>
 
               <button
                 type="button"
-                onClick={() => openModalForSession('Sore')}
-                className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
+                onClick={() => openPasteModal('Sore')}
+                className="text-xs bg-[#E30613] hover:bg-[#c20410] text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
               >
-                🌇 Input Sore (OCR)
-              </button>
-
-              <button
-                type="button"
-                onClick={handleClearAll}
-                className="text-xs bg-rose-600 hover:bg-rose-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
-              >
-                🗑️ Hapus Semua
+                📋 Paste Data Sore
               </button>
             </div>
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 mt-6 mb-10 space-y-5">
+        <main className="max-w-7xl mx-auto px-4 mt-6 mb-12 space-y-5">
           {statusMsg && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold px-4 py-2.5 rounded-xl">
+            <div className="bg-white border-l-4 border-[#E30613] border border-slate-200 text-slate-900 text-xs font-bold px-4 py-3 rounded-r-xl shadow-sm">
               {statusMsg}
             </div>
           )}
 
+          {/* Riwayat Tanggal & Sesi */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
             <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
               <div>
-                <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  Riwayat Tanggal &amp; Sesi Visit Collection (Klik Pagi / Sore untuk Menampilkan)
+                <h2 className="text-xs font-black uppercase tracking-wider text-[#0B192C]">
+                  Arsip Visit Collection Harian (Pagi &amp; Sore)
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Setiap tanggal menyimpan dua data terpisah: <b>Pagi</b> dan <b>Sore</b>.
+                  Klik <b>Pagi</b> atau <b>Sore</b> untuk menampilkan rekap pada tanggal yang dipilih.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] font-bold text-slate-600">Pilih Tanggal:</label>
-                <input
-                  type="date"
-                  value={selectedTanggal}
-                  onChange={(e) => {
-                    const val = normalizeDateKey(e.target.value);
-                    setSelectedTanggal(val);
-                    setTanggalInput(val);
-                  }}
-                  className="text-xs border rounded-lg px-2.5 py-1.5 font-mono"
-                />
-              </div>
+              <input
+                type="date"
+                value={selectedTanggal}
+                onChange={(e) => setSelectedTanggal(normalizeDateKey(e.target.value))}
+                className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono"
+              />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {dateList.map((item) => {
                 const isPagiActive = selectedTanggal === item.tanggal && selectedSesi === 'Pagi';
                 const isSoreActive = selectedTanggal === item.tanggal && selectedSesi === 'Sore';
@@ -569,31 +401,31 @@ export default function VisitCollectionPage() {
                 return (
                   <div
                     key={item.tanggal}
-                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 flex flex-col justify-between gap-2.5"
+                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 flex flex-col justify-between gap-2"
                   >
                     <div className="flex justify-between items-center">
-                      <span className="text-xs font-extrabold text-slate-900">
-                        📅 {formatTanggalIndo(item.tanggal)}
+                      <span className="text-xs font-extrabold text-[#0B192C]">
+                        {formatTanggalIndo(item.tanggal)}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-500">{item.tanggal}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{item.tanggal}</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedTanggal(item.tanggal);
                           setSelectedSesi('Pagi');
                         }}
-                        className={`text-left px-3 py-2 rounded-lg border text-xs transition ${
+                        className={`text-left px-2.5 py-1.5 rounded-lg border text-xs transition ${
                           isPagiActive
-                            ? 'bg-amber-500 text-white border-amber-600 font-extrabold shadow-sm'
-                            : 'bg-white hover:bg-amber-50 text-slate-800 border-slate-200 font-bold'
+                            ? 'bg-[#0B192C] text-white border-[#0B192C] font-extrabold'
+                            : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-200 font-bold'
                         }`}
                       >
-                        <div>☀️ Pagi</div>
-                        <div className={`text-[10px] mt-0.5 ${isPagiActive ? 'text-amber-100' : 'text-slate-500'}`}>
-                          {item.pagiCount > 0 ? `${item.pagiCount} baris data` : 'Kosong'}
+                        <div>Pagi</div>
+                        <div className={`text-[10px] ${isPagiActive ? 'text-slate-300' : 'text-slate-400'}`}>
+                          {item.pagiCount > 0 ? `${item.pagiCount} TELDA` : 'Kosong'}
                         </div>
                       </button>
 
@@ -603,15 +435,15 @@ export default function VisitCollectionPage() {
                           setSelectedTanggal(item.tanggal);
                           setSelectedSesi('Sore');
                         }}
-                        className={`text-left px-3 py-2 rounded-lg border text-xs transition ${
+                        className={`text-left px-2.5 py-1.5 rounded-lg border text-xs transition ${
                           isSoreActive
-                            ? 'bg-indigo-600 text-white border-indigo-700 font-extrabold shadow-sm'
-                            : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-200 font-bold'
+                            ? 'bg-[#E30613] text-white border-[#E30613] font-extrabold'
+                            : 'bg-white hover:bg-red-50 text-slate-800 border-slate-200 font-bold'
                         }`}
                       >
-                        <div>🌇 Sore</div>
-                        <div className={`text-[10px] mt-0.5 ${isSoreActive ? 'text-indigo-100' : 'text-slate-500'}`}>
-                          {item.soreCount > 0 ? `${item.soreCount} baris data` : 'Kosong'}
+                        <div>Sore</div>
+                        <div className={`text-[10px] ${isSoreActive ? 'text-red-100' : 'text-slate-400'}`}>
+                          {item.soreCount > 0 ? `${item.soreCount} TELDA` : 'Kosong'}
                         </div>
                       </button>
                     </div>
@@ -621,16 +453,27 @@ export default function VisitCollectionPage() {
             </div>
           </div>
 
+          {/* Tabel Rekap */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2 bg-white">
-              <div>
-                <h1 className="text-base md:text-lg font-black text-slate-900">
-                  Update Performansi Visit Collection — {formatTanggalIndo(selectedTanggal)} ({selectedSesi})
-                </h1>
-                <p className="text-xs text-slate-500">
-                  Periode {periode} • {posisiInfo}
-                </p>
+            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`px-2.5 py-1 rounded text-[11px] font-black uppercase ${
+                    selectedSesi === 'Sore'
+                      ? 'bg-[#E30613] text-white'
+                      : 'bg-[#0B192C] text-white'
+                  }`}
+                >
+                  {selectedSesi}
+                </span>
+                <div>
+                  <h1 className="text-base font-black text-[#0B192C]">
+                    Update Performansi Visit Collection — {formatTanggalIndo(selectedTanggal)}
+                  </h1>
+                  <p className="text-[11px] text-slate-500">Witel Priangan Timur • Rekap Per Datel &amp; TELDA</p>
+                </div>
               </div>
+
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
                   {activeRows.length} Baris TELDA
@@ -638,10 +481,10 @@ export default function VisitCollectionPage() {
                 {activeRows.length > 0 && (
                   <button
                     type="button"
-                    onClick={handleDeleteSelectedSnapshot}
-                    className="text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1 rounded-lg"
+                    onClick={handleDeleteSnapshot}
+                    className="text-[11px] font-bold bg-red-50 hover:bg-red-100 text-[#E30613] border border-red-200 px-3 py-1 rounded-lg"
                   >
-                    Hapus Sesi {selectedSesi} Ini
+                    Hapus Sesi Ini
                   </button>
                 )}
               </div>
@@ -650,93 +493,93 @@ export default function VisitCollectionPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#1b365d] text-white">
-                    <th className="py-2.5 px-3 text-left border border-[#142847] w-1/3">TELDA</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">PICKUP</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">DIKUNJUNGI</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">BERTEMU</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">JANJI BAYAR</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">LUNAS</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">ACH%</th>
+                  <tr className="bg-[#0B192C] text-white">
+                    <th className="py-2.5 px-3 text-left border border-slate-700">TELDA</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">PICKUP</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">DIKUNJUNGI</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">BERTEMU</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">JANJI BAYAR</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">LUNAS</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">ACH%</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {datelOrder.length === 0 ? (
+                  {activeRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-500">
-                        Belum ada data untuk <b>{formatTanggalIndo(selectedTanggal)}</b> sesi <b>{selectedSesi}</b>.
-                        Klik <b>☀️ Input Pagi (OCR)</b> atau <b>🌇 Input Sore (OCR)</b> di atas.
+                      <td colSpan={7} className="p-10 text-center text-slate-500">
+                        Belum ada data Visit Collection pada <b>{formatTanggalIndo(selectedTanggal)} ({selectedSesi})</b>.
+                        <div className="mt-3">
+                          <button
+                            type="button"
+                            onClick={() => openPasteModal(selectedSesi)}
+                            className="bg-[#E30613] hover:bg-[#c20410] text-white text-xs font-bold px-4 py-2 rounded-lg"
+                          >
+                            📋 Paste Tabel Sekarang
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ) : (
-                    datelOrder.map((datel) => {
-                      const grp = grouped[datel];
-                      return (
-                        <Fragment key={datel}>
-                          <tr className="bg-[#cfe8cf] font-extrabold text-slate-900">
-                            <td className="py-1.5 px-3 border border-slate-300">{datel}</td>
-                            <td className="py-1.5 px-2 text-center border border-slate-300">{grp.total.pickup}</td>
-                            <td className="py-1.5 px-2 text-center border border-slate-300">{grp.total.dikunjungi}</td>
-                            <td className="py-1.5 px-2 text-center border border-slate-300">{grp.total.bertemu}</td>
-                            <td className="py-1.5 px-2 text-center border border-slate-300">{grp.total.janji_bayar}</td>
-                            <td className="py-1.5 px-2 text-center border border-slate-300">{grp.total.lunas}</td>
-                            <td className="py-1.5 px-2 text-center border border-slate-300">
-                              {calcAch(grp.total.lunas, grp.total.pickup)}
-                            </td>
-                          </tr>
-                          {grp.rows.map((r) => (
-                            <tr key={r.id} className="hover:bg-slate-50 text-slate-800">
-                              <td className="py-1.5 px-3 pl-5 border border-slate-200">{r.nama_telda}</td>
-                              <td className="py-1.5 px-2 text-center border border-slate-200">{r.pickup}</td>
-                              <td className="py-1.5 px-2 text-center border border-slate-200">{r.dikunjungi}</td>
-                              <td className="py-1.5 px-2 text-center border border-slate-200">{r.bertemu}</td>
-                              <td className="py-1.5 px-2 text-center border border-slate-200">{r.janji_bayar}</td>
-                              <td className="py-1.5 px-2 text-center border border-slate-200">{r.lunas}</td>
-                              <td className="py-1.5 px-2 text-center border border-slate-200">
-                                {calcAch(r.lunas, r.pickup)}
-                              </td>
-                            </tr>
-                          ))}
-                        </Fragment>
-                      );
-                    })
+                    <>
+                      {datelOrder.map((datel) => {
+                        const rows = groupedByDatel.get(datel) || [];
+                        const sub = rows.reduce(
+                          (acc, r) => ({
+                            pickup: acc.pickup + Number(r.pickup || 0),
+                            dikunjungi: acc.dikunjungi + Number(r.dikunjungi || 0),
+                            bertemu: acc.bertemu + Number(r.bertemu || 0),
+                            janji_bayar: acc.janji_bayar + Number(r.janji_bayar || 0),
+                            lunas: acc.lunas + Number(r.lunas || 0),
+                          }),
+                          { pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 }
+                        );
+
+                        return (
+                          <FragmentGroup
+                            key={datel}
+                            datel={datel}
+                            sub={sub}
+                            rows={rows}
+                          />
+                        );
+                      })}
+                      <tr className="bg-[#0B192C] text-white font-extrabold">
+                        <td className="py-2.5 px-3 border border-slate-700">Grand Total</td>
+                        <td className="py-2.5 px-2 text-center border border-slate-700 font-mono">{grandTotals.pickup}</td>
+                        <td className="py-2.5 px-2 text-center border border-slate-700 font-mono">{grandTotals.dikunjungi}</td>
+                        <td className="py-2.5 px-2 text-center border border-slate-700 font-mono">{grandTotals.bertemu}</td>
+                        <td className="py-2.5 px-2 text-center border border-slate-700 font-mono">{grandTotals.janji_bayar}</td>
+                        <td className="py-2.5 px-2 text-center border border-slate-700 font-mono">{grandTotals.lunas}</td>
+                        <td className="py-2.5 px-2 text-center border border-slate-700 font-mono text-amber-300">
+                          {calcAchPct(grandTotals.lunas, grandTotals.pickup)}
+                        </td>
+                      </tr>
+                    </>
                   )}
                 </tbody>
-                {activeRows.length > 0 && (
-                  <tfoot>
-                    <tr className="bg-[#f3cccc] font-extrabold text-slate-900 border-t-2 border-slate-400">
-                      <td className="py-2 px-3 border border-slate-300">Grand Total</td>
-                      <td className="py-2 px-2 text-center border border-slate-300">{grandTotal.pickup}</td>
-                      <td className="py-2 px-2 text-center border border-slate-300">{grandTotal.dikunjungi}</td>
-                      <td className="py-2 px-2 text-center border border-slate-300">{grandTotal.bertemu}</td>
-                      <td className="py-2 px-2 text-center border border-slate-300">{grandTotal.janji_bayar}</td>
-                      <td className="py-2 px-2 text-center border border-slate-300">{grandTotal.lunas}</td>
-                      <td className="py-2 px-2 text-center border border-slate-300">
-                        {calcAch(grandTotal.lunas, grandTotal.pickup)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                )}
               </table>
             </div>
           </div>
         </main>
       </div>
 
+      {/* Modal Copy-Paste */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="bg-[#1b365d] text-white px-5 py-3.5 flex justify-between items-center">
-              <h2 className="text-sm font-bold">
-                Upload Screenshot OCR — {formatTanggalIndo(tanggalInput)} ({sesiInput})
-              </h2>
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="bg-[#0B192C] text-white px-5 py-3.5 flex justify-between items-center border-b-4 border-[#E30613]">
+              <div>
+                <h2 className="text-sm font-black">
+                  Copy-Paste Tabel Visit Collection — {formatTanggalIndo(tanggalInput)} ({sesiInput})
+                </h2>
+                <p className="text-[11px] text-slate-300">
+                  Tempel langsung dari Excel, Google Sheets, atau laporan teks WhatsApp/Telegram
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  resetModalDraft();
-                  setShowModal(false);
-                }}
-                className="text-white/80 hover:text-white"
+                onClick={() => setShowModal(false)}
+                className="text-white/80 hover:text-white text-sm font-bold px-2"
               >
                 ✖
               </button>
@@ -745,83 +588,139 @@ export default function VisitCollectionPage() {
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Tanggal Laporan</label>
+                  <label className="block font-bold text-slate-700 mb-1">Tanggal Visit</label>
                   <input
                     type="date"
                     value={tanggalInput}
-                    onChange={(e) => {
-                      resetModalDraft();
-                      setTanggalInput(normalizeDateKey(e.target.value));
-                    }}
-                    className="w-full border rounded-lg p-2"
+                    onChange={(e) => setTanggalInput(normalizeDateKey(e.target.value))}
+                    className="w-full border border-slate-300 rounded-lg p-2 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Sesi (Pagi / Sore)</label>
+                  <label className="block font-bold text-slate-700 mb-1">Sesi</label>
                   <select
                     value={sesiInput}
-                    onChange={(e) => {
-                      resetModalDraft();
-                      setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi');
-                    }}
-                    className="w-full border rounded-lg p-2 bg-white font-bold"
+                    onChange={(e) => setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi')}
+                    className="w-full border border-slate-300 rounded-lg p-2 bg-white font-bold"
                   >
-                    <option value="Pagi">☀️ Pagi</option>
-                    <option value="Sore">🌇 Sore</option>
+                    <option value="Pagi">Pagi</option>
+                    <option value="Sore">Sore</option>
                   </select>
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Pilih Foto Screenshot</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={ocrLoading || saving}
-                  onChange={handleImageChange}
-                  className="w-full border rounded-lg p-2 text-xs bg-slate-50"
+                <div className="flex justify-between items-center mb-1">
+                  <label className="font-bold text-slate-700">Tempel Data Tabel (Ctrl+V):</label>
+                  <span className="text-[11px] font-bold text-[#E30613]">
+                    {draftItems.length} baris TELDA siap disimpan
+                  </span>
+                </div>
+                <textarea
+                  rows={5}
+                  value={pasteText}
+                  onChange={(e) => handlePasteChange(e.target.value)}
+                  placeholder={"Tempelkan tabel Visit Collection di sini (mendukung format Excel/Sheets maupun teks WA)..."}
+                  className="w-full border border-slate-300 rounded-xl p-3 font-mono text-[11px] bg-slate-50 focus:bg-white focus:border-[#E30613] outline-none"
                 />
               </div>
 
-              {ocrLoading && (
-                <div className="bg-blue-50 border border-blue-200 text-blue-900 p-3 rounded-xl font-bold">
-                  🔍 Sedang scan otomatis (2 pass OCR)... {ocrProgress}%
-                </div>
-              )}
-
-              {previewSrc && (
-                <div className="border rounded-xl p-3 bg-slate-50 space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="font-bold text-slate-700">Foto Screenshot:</span>
-                    <span className="font-bold text-emerald-700">{draftItems.length} baris terdeteksi</span>
-                  </div>
-                  <img
-                    src={previewSrc}
-                    alt="Preview Screenshot Visit Collection"
-                    className="max-h-56 object-contain rounded border bg-white mx-auto"
-                  />
+              {draftItems.length > 0 && (
+                <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                  <table className="w-full text-[11px] border-collapse">
+                    <thead>
+                      <tr className="bg-slate-800 text-white">
+                        <th className="p-2 text-left">DATEL</th>
+                        <th className="p-2 text-left">NAMA TELDA</th>
+                        <th className="p-2 text-center">PICKUP</th>
+                        <th className="p-2 text-center">DIKUNJUNGI</th>
+                        <th className="p-2 text-center">BERTEMU</th>
+                        <th className="p-2 text-center">JANJI BAYAR</th>
+                        <th className="p-2 text-center">LUNAS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {draftItems.map((row, idx) => (
+                        <tr key={idx} className="border-t border-slate-200">
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.datel}
+                              onChange={(e) => updateDraftCell(idx, 'datel', e.target.value.toUpperCase())}
+                              className="w-28 border border-slate-200 rounded px-1.5 py-1 font-bold"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.nama_telda}
+                              onChange={(e) => updateDraftCell(idx, 'nama_telda', e.target.value)}
+                              className="w-44 border border-slate-200 rounded px-1.5 py-1"
+                            />
+                          </td>
+                          <td className="p-1.5 text-center">
+                            <input
+                              type="number"
+                              value={row.pickup}
+                              onChange={(e) => updateDraftCell(idx, 'pickup', e.target.value)}
+                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5 text-center">
+                            <input
+                              type="number"
+                              value={row.dikunjungi}
+                              onChange={(e) => updateDraftCell(idx, 'dikunjungi', e.target.value)}
+                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5 text-center">
+                            <input
+                              type="number"
+                              value={row.bertemu}
+                              onChange={(e) => updateDraftCell(idx, 'bertemu', e.target.value)}
+                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5 text-center">
+                            <input
+                              type="number"
+                              value={row.janji_bayar}
+                              onChange={(e) => updateDraftCell(idx, 'janji_bayar', e.target.value)}
+                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5 text-center">
+                            <input
+                              type="number"
+                              value={row.lunas}
+                              onChange={(e) => updateDraftCell(idx, 'lunas', e.target.value)}
+                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
 
-            <div className="bg-slate-50 px-5 py-3.5 border-t flex justify-end gap-2">
+            <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  resetModalDraft();
-                  setShowModal(false);
-                }}
-                className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border rounded-lg"
+                onClick={() => setShowModal(false)}
+                className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 rounded-lg"
               >
                 Batal
               </button>
               <button
                 type="button"
-                disabled={saving || ocrLoading || draftItems.length === 0}
-                onClick={handleSaveDraft}
-                className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
+                disabled={saving || draftItems.length === 0}
+                onClick={handleSave}
+                className="px-5 py-2 text-xs font-bold text-white bg-[#E30613] hover:bg-[#c20410] rounded-lg disabled:opacity-50"
               >
-                {saving ? 'Menyimpan...' : `Simpan Data (${draftItems.length})`}
+                {saving ? 'Menyimpan...' : `Simpan ${draftItems.length} Baris`}
               </button>
             </div>
           </div>
@@ -833,3 +732,33 @@ export default function VisitCollectionPage() {
   );
 }
 
+function FragmentGroup({ datel, sub, rows }) {
+  return (
+    <>
+      <tr className="bg-slate-200/80 font-extrabold text-[#0B192C]">
+        <td className="py-1.5 px-3 border border-slate-300">{datel}</td>
+        <td className="py-1.5 px-2 text-center border border-slate-300 font-mono">{sub.pickup}</td>
+        <td className="py-1.5 px-2 text-center border border-slate-300 font-mono">{sub.dikunjungi}</td>
+        <td className="py-1.5 px-2 text-center border border-slate-300 font-mono">{sub.bertemu}</td>
+        <td className="py-1.5 px-2 text-center border border-slate-300 font-mono">{sub.janji_bayar}</td>
+        <td className="py-1.5 px-2 text-center border border-slate-300 font-mono">{sub.lunas}</td>
+        <td className="py-1.5 px-2 text-center border border-slate-300 font-mono text-[#E30613]">
+          {calcAchPct(sub.lunas, sub.pickup)}
+        </td>
+      </tr>
+      {rows.map((r) => (
+        <tr key={r.id} className="hover:bg-slate-50 text-slate-800">
+          <td className="py-1.5 px-3 pl-6 border border-slate-200">{r.nama_telda}</td>
+          <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.pickup}</td>
+          <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.dikunjungi}</td>
+          <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.bertemu}</td>
+          <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.janji_bayar}</td>
+          <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.lunas}</td>
+          <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">
+            {calcAchPct(r.lunas, r.pickup)}
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+}

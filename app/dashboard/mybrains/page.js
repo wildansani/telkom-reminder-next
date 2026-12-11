@@ -2,7 +2,6 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { recognize } from 'tesseract.js';
 import { TelkomLogo, TelkomFooter } from '../../../components/TelkomBrand';
 
 const REPORT_PRESETS = [
@@ -15,38 +14,11 @@ const REPORT_PRESETS = [
   'BINTANG 9 PRANPC PER-USIA',
 ];
 
-const KNOWN_LABELS = [
-  'JAKARTA INNER',
-  'JAKARTA CENTRUM',
-  'JAKARTA OUTER',
-  'BANTEN',
-  'PRIANGAN BARAT',
-  'BEKASI KARAWANG',
-  'BANDUNG',
+const SUMMARY_KEYWORDS = [
   'PRIANGAN TIMUR',
-  'TREG 2',
-  'BANJAR',
-  'GARUT',
-  'INDRAMAYU',
-  'KUNINGAN',
-  'MAJALENGKA',
-  'INNER - PRITI',
-  'INNER - PRIANGAN',
-  'SINGAPARNA',
   'TASIKMALAYA',
+  'TREG 2',
   'PRITI',
-  '00-03 BLN',
-  '04-06 BLN',
-  '07-09 BLN',
-  '10-12 BLN',
-  '> 12 BLN',
-  'PSB TGL 1-10',
-  'PSB TGL 11-20',
-  'PSB TGL 21-31',
-  'EKSISTING',
-  'PRANPC',
-  'PSB',
-  'WINBACK',
   'GRAND TOTAL',
 ];
 
@@ -74,136 +46,76 @@ function formatRupiah(val) {
   return n.toLocaleString('id-ID');
 }
 
-function parseBigNum(raw) {
+function parseNum(raw) {
   const s = String(raw ?? '').trim();
-  if (!s || s === '-' || s.toUpperCase().includes('VALUE')) return 0;
+  if (!s || s === '-' || s.toUpperCase().includes('VALUE') || s.toLowerCase().includes('detail')) return 0;
   const cleaned = s.replace(/[^0-9-]/g, '');
   if (!cleaned || cleaned === '-') return 0;
   const num = Number(cleaned);
   return Number.isFinite(num) ? num : 0;
 }
 
-async function prepareOcrCanvasImage(file, scaleFactor = 2.5, contrastFilter = 'contrast(1.35) brightness(1.05)') {
-  return new Promise((resolve) => {
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scaleFactor);
-        canvas.height = Math.round(img.height * scaleFactor);
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          URL.revokeObjectURL(url);
-          resolve(file);
-          return;
-        }
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.filter = contrastFilter;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => {
-          URL.revokeObjectURL(url);
-          resolve(blob || file);
-        }, 'image/png');
-      } catch {
-        URL.revokeObjectURL(url);
-        resolve(file);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(file);
-    };
-    img.src = url;
-  });
-}
+function parsePastedMyBrains(rawText) {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
 
-function matchKnownLabel(text) {
-  const up = String(text || '').toUpperCase().replace(/[^A-Z0-9\s>-]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!up) return null;
-  for (const lbl of KNOWN_LABELS) {
-    if (up.includes(lbl)) return lbl;
-  }
-  if (up.includes('JAKARTA') && up.includes('INNER')) return 'JAKARTA INNER';
-  if (up.includes('JAKARTA') && up.includes('CENT')) return 'JAKARTA CENTRUM';
-  if (up.includes('JAKARTA') && up.includes('OUT')) return 'JAKARTA OUTER';
-  if (up.includes('PRIANGAN') && up.includes('BAR')) return 'PRIANGAN BARAT';
-  if (up.includes('BEKASI') || up.includes('KARAW')) return 'BEKASI KARAWANG';
-  if (up.includes('PRIANGAN') && up.includes('TIM')) return 'PRIANGAN TIMUR';
-  if (up.includes('TREG') && up.includes('2')) return 'TREG 2';
-  if (up.includes('GRAND') && up.includes('TOTAL')) return 'GRAND TOTAL';
-  return null;
-}
+  const items = [];
 
-function parseMyBrainsOcrText(text) {
-  const lines = String(text || '').split(/\r?\n/);
-  const parsed = [];
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
+  for (const line of lines) {
     const lower = line.toLowerCase();
     if (
-      (lower.includes('witel') && lower.includes('billing') && lower.includes('saldo')) ||
-      lower.startsWith('target')
+      (lower.includes('witel') && lower.includes('billing')) ||
+      lower.startsWith('target') ||
+      lower.startsWith('c3mr treg') ||
+      lower.startsWith('bintang ')
     ) {
       continue;
     }
 
-    const tokens = line.split(/\s+/).filter(Boolean);
-    if (tokens.length < 2) continue;
+    // Prioritas 1: Tab-separated (hasil copy langsung dari Excel / Google Sheets / Tabel Web)
+    let cells = line.includes('\t')
+      ? line.split('\t').map((c) => c.trim())
+      : line.split(/\s{2,}/).map((c) => c.trim());
 
-    // Ekstrak token persentase (misal 35.30%, -7.37%) dan angka besar (misal 13,799,846,593)
-    const pctTokens = [];
-    const bigNums = [];
-    const labelTokens = [];
-    let rankToken = '-';
+    // Fallback jika dipisah spasi tunggal (misal copy dari chat WA/Telegram)
+    if (cells.length < 3) {
+      const tokens = line.split(/\s+/).filter(Boolean);
+      const pcts = [];
+      const nums = [];
+      const labels = [];
+      let rank = '-';
 
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i];
-      const normTok = tok.replace(/[Oo]/g, '0');
-
-      if (/^-?\d+([.,]\d+)?%$/.test(normTok)) {
-        pctTokens.push(normTok.replace(',', '.'));
-      } else if (/^-?[\d,.]{4,}$/.test(normTok)) {
-        bigNums.push(parseBigNum(normTok));
-      } else if (i === tokens.length - 1 && /^\d{1,2}$/.test(normTok) && bigNums.length >= 2) {
-        rankToken = normTok;
-      } else if (normTok.toUpperCase().includes('VALUE')) {
-        bigNums.push(0);
-      } else if (normTok === '-') {
-        // biarkan jika di tengah angka
-      } else {
-        labelTokens.push(tok);
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        if (/^-?\d+([.,]\d+)?%$/.test(t)) {
+          pcts.push(t.replace(',', '.'));
+        } else if (/^-?[\d,.]{4,}$/.test(t)) {
+          nums.push(parseNum(t));
+        } else if (i === tokens.length - 1 && /^\d{1,2}$/.test(t) && nums.length >= 2) {
+          rank = t;
+        } else if (t.toUpperCase().includes('VALUE')) {
+          nums.push(0);
+        } else if (t !== '-') {
+          labels.push(t);
+        }
       }
-    }
 
-    const rawLabel = labelTokens.join(' ').trim();
-    const matchedLabel = matchKnownLabel(rawLabel) || rawLabel;
-    if (!matchedLabel || /^\d+$/.test(matchedLabel)) continue;
+      const itemLabel = labels.join(' ').trim();
+      if (!itemLabel || (nums.length === 0 && pcts.length === 0)) continue;
 
-    if (bigNums.length >= 2 || pctTokens.length >= 1) {
-      const billing = bigNums[0] ?? 0;
-      const cashColl = bigNums[1] ?? 0;
-      const saldo = bigNums[2] ?? Math.max(0, billing - cashColl);
-      const gap = bigNums[3] ?? saldo;
+      const billing = nums[0] ?? 0;
+      const cashColl = nums[1] ?? 0;
+      const saldo = nums[2] ?? Math.max(0, billing - cashColl);
+      const gap = nums[3] ?? saldo;
+      const pctC3mr = pcts[0] ?? '0.00%';
+      const pctAch = pcts[1] ?? pctC3mr;
+      const growth = pcts.length >= 3 ? pcts[pcts.length - 1] : '0.00%';
+      const up = itemLabel.toUpperCase();
 
-      const pctC3mr = pctTokens[0] ?? '0.00%';
-      const pctAch = pctTokens[1] ?? pctC3mr;
-      const growth = pctTokens.length >= 3 ? pctTokens[pctTokens.length - 1] : '0.00%';
-
-      const upLabel = matchedLabel.toUpperCase();
-      const isSummary =
-        upLabel === 'PRIANGAN TIMUR' ||
-        upLabel === 'TREG 2' ||
-        upLabel === 'PRITI' ||
-        upLabel === 'GRAND TOTAL' ||
-        upLabel === 'TASIKMALAYA';
-
-      parsed.push({
-        item_label: matchedLabel,
+      items.push({
+        item_label: itemLabel,
         billing,
         cash_coll: cashColl,
         pct_c3mr: pctC3mr,
@@ -211,13 +123,41 @@ function parseMyBrainsOcrText(text) {
         saldo,
         gap,
         growth,
-        rank_label: rankToken,
-        is_summary: isSummary,
+        rank_label: rank,
+        is_summary: SUMMARY_KEYWORDS.some((k) => up === k),
       });
+      continue;
     }
+
+    // Format kolom terstruktur (9 kolom: WITEL | Billing | Cash Coll | %C3MR | % ACH | SALDO | GAP | GROWTH | RANK)
+    const itemLabel = String(cells[0] || '').trim();
+    if (!itemLabel || /^(witel|target)$/i.test(itemLabel)) continue;
+
+    const billing = parseNum(cells[1]);
+    const cashColl = parseNum(cells[2]);
+    const pctC3mr = String(cells[3] || '').trim() || '0.00%';
+    const pctAch = String(cells[4] || '').trim() || '0.00%';
+    const saldo = cells.length > 5 ? parseNum(cells[5]) : Math.max(0, billing - cashColl);
+    const gap = cells.length > 6 ? parseNum(cells[6]) : saldo;
+    const growth = String(cells[7] || '').trim() || '-';
+    const rankLabel = String(cells[8] || '').trim() || '-';
+    const up = itemLabel.toUpperCase();
+
+    items.push({
+      item_label: itemLabel,
+      billing,
+      cash_coll: cashColl,
+      pct_c3mr: pctC3mr,
+      pct_ach: pctAch,
+      saldo,
+      gap,
+      growth,
+      rank_label: rankLabel,
+      is_summary: SUMMARY_KEYWORDS.some((k) => up === k),
+    });
   }
 
-  return parsed;
+  return items;
 }
 
 export default function MyBrainsSaldoPage() {
@@ -229,14 +169,11 @@ export default function MyBrainsSaldoPage() {
   const [selectedSesi, setSelectedSesi] = useState('Pagi');
   const [selectedJudul, setSelectedJudul] = useState('C3MR TREG 2');
 
+  const [showModal, setShowModal] = useState(false);
   const [tanggalInput, setTanggalInput] = useState(() => new Date().toISOString().slice(0, 10));
   const [sesiInput, setSesiInput] = useState('Pagi');
   const [judulInput, setJudulInput] = useState('C3MR TREG 2');
-
-  const [showModal, setShowModal] = useState(false);
-  const [ocrLoading, setOcrLoading] = useState(false);
-  const [ocrProgress, setOcrProgress] = useState(0);
-  const [previewSrc, setPreviewSrc] = useState('');
+  const [pasteText, setPasteText] = useState('');
   const [draftItems, setDraftItems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -251,14 +188,6 @@ export default function MyBrainsSaldoPage() {
     setUser(parsed);
     loadRows(parsed.id);
   }, [router]);
-
-  useEffect(() => {
-    return () => {
-      if (previewSrc && previewSrc.startsWith('blob:')) {
-        URL.revokeObjectURL(previewSrc);
-      }
-    };
-  }, [previewSrc]);
 
   const loadRows = async (userId, targetTgl = null, targetSesi = null, targetJudul = null) => {
     try {
@@ -288,83 +217,36 @@ export default function MyBrainsSaldoPage() {
     }
   };
 
-  const resetDraft = () => {
-    setPreviewSrc((prev) => {
-      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
-      return '';
-    });
-    setDraftItems([]);
-  };
-
-  const openModal = (sesiPreset = 'Pagi') => {
-    resetDraft();
+  const openPasteModal = (sesiPreset = 'Pagi') => {
     setTanggalInput(selectedTanggal || new Date().toISOString().slice(0, 10));
     setSesiInput(sesiPreset);
     setJudulInput(selectedJudul || 'C3MR TREG 2');
+    setPasteText('');
+    setDraftItems([]);
     setShowModal(true);
   };
 
-  const handleImageChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handlePasteChange = (val) => {
+    setPasteText(val);
+    setDraftItems(parsePastedMyBrains(val));
+  };
 
-    if (previewSrc && previewSrc.startsWith('blob:')) {
-      URL.revokeObjectURL(previewSrc);
-    }
-    setPreviewSrc(URL.createObjectURL(file));
-
-    setOcrLoading(true);
-    setOcrProgress(10);
-    setStatusMsg('');
-
-    try {
-      const img1 = await prepareOcrCanvasImage(file, 2.5, 'contrast(1.3) brightness(1.05)');
-      const res1 = await recognize(img1, 'eng', {
-        tessedit_pageseg_mode: '6',
-        logger: (m) => {
-          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-            setOcrProgress(Math.min(55, 10 + Math.round(m.progress * 45)));
-          }
-        },
-      });
-
-      const img2 = await prepareOcrCanvasImage(file, 3.0, 'grayscale() contrast(1.6) brightness(1.08)');
-      const res2 = await recognize(img2, 'eng', {
-        tessedit_pageseg_mode: '4',
-        logger: (m) => {
-          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-            setOcrProgress(Math.min(95, 55 + Math.round(m.progress * 40)));
-          }
-        },
-      });
-
-      const list1 = parseMyBrainsOcrText(res1?.data?.text || '');
-      const list2 = parseMyBrainsOcrText(res2?.data?.text || '');
-      const combined = [...list1];
-      const seen = new Set(list1.map((x) => x.item_label.toUpperCase()));
-      for (const it of list2) {
-        const k = it.item_label.toUpperCase();
-        if (!seen.has(k)) {
-          seen.add(k);
-          combined.push(it);
+  const updateDraftCell = (index, field, value) => {
+    setDraftItems((prev) =>
+      prev.map((row, i) => {
+        if (i !== index) return row;
+        if (['billing', 'cash_coll', 'saldo', 'gap'].includes(field)) {
+          return { ...row, [field]: parseNum(value) };
         }
-      }
-
-      setDraftItems(combined);
-      setOcrProgress(100);
-      setStatusMsg(`✅ OCR membaca ${combined.length} baris untuk ${judulInput} (${formatTanggalIndo(tanggalInput)} • ${sesiInput}).`);
-    } catch (err) {
-      alert('❌ Gagal scan OCR: ' + (err?.message || err));
-    } finally {
-      setOcrLoading(false);
-      e.target.value = '';
-    }
+        return { ...row, [field]: value };
+      })
+    );
   };
 
   const handleSave = async () => {
     const valid = draftItems.filter((it) => String(it.item_label || '').trim().length > 0);
     if (valid.length === 0) {
-      alert('Belum ada baris data yang terbaca untuk disimpan.');
+      alert('Tempelkan tabel data terlebih dahulu.');
       return;
     }
 
@@ -388,9 +270,10 @@ export default function MyBrainsSaldoPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Gagal menyimpan');
 
-      resetDraft();
       setShowModal(false);
-      setStatusMsg(`✅ Tersimpan: ${judulSave} • ${formatTanggalIndo(tglSave)} (${sesiSave}).`);
+      setPasteText('');
+      setDraftItems([]);
+      setStatusMsg(`✅ Tersimpan: ${judulSave} • ${formatTanggalIndo(tglSave)} (${sesiSave}) — ${valid.length} baris.`);
       await loadRows(user.id, tglSave, sesiSave, judulSave);
     } catch (err) {
       alert('❌ Gagal menyimpan: ' + err.message);
@@ -399,8 +282,41 @@ export default function MyBrainsSaldoPage() {
     }
   };
 
+  const handleCopyPagiToSore = async () => {
+    const pagiSource = allRows.filter(
+      (r) => r.tanggal_key === selectedTanggal && r.sesi_label === 'Pagi' && r.judul_label === selectedJudul
+    );
+    if (pagiSource.length === 0) {
+      alert('Data Sesi Pagi pada tanggal & laporan ini masih kosong.');
+      return;
+    }
+    if (!confirm(`Salin ${pagiSource.length} baris dari Sesi Pagi ke Sesi Sore (${formatTanggalIndo(selectedTanggal)})?`)) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch('/api/mybrains', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          tanggalLaporan: selectedTanggal,
+          sesi: 'Sore',
+          judulLaporan: selectedJudul,
+          items: pagiSource,
+        }),
+      });
+      if (res.ok) {
+        setStatusMsg(`✅ Data Sesi Pagi disalin ke Sesi Sore (${formatTanggalIndo(selectedTanggal)}).`);
+        await loadRows(user.id, selectedTanggal, 'Sore', selectedJudul);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteSnapshot = async () => {
-    if (!confirm(`Hapus data ${selectedJudul} pada ${formatTanggalIndo(selectedTanggal)} (${selectedSesi})?`)) return;
+    if (!confirm(`Hapus snapshot ${selectedJudul} pada ${formatTanggalIndo(selectedTanggal)} (${selectedSesi})?`)) return;
     try {
       const res = await fetch(
         `/api/mybrains?clearAllUserId=${user.id}&tanggal=${encodeURIComponent(selectedTanggal)}&sesi=${encodeURIComponent(selectedSesi)}&judul=${encodeURIComponent(selectedJudul)}`,
@@ -409,19 +325,6 @@ export default function MyBrainsSaldoPage() {
       if (res.ok) {
         setStatusMsg('🗑️ Snapshot terpilih dihapus.');
         await loadRows(user.id);
-      }
-    } catch (err) {
-      alert('❌ Gagal menghapus: ' + err.message);
-    }
-  };
-
-  const handleClearAll = async () => {
-    if (!confirm('Hapus SELURUH riwayat Saldo Tagihan MyBrains?')) return;
-    try {
-      const res = await fetch(`/api/mybrains?clearAllUserId=${user.id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setAllRows([]);
-        setStatusMsg('🗑️ Seluruh data Saldo Tagihan MyBrains dihapus.');
       }
     } catch (err) {
       alert('❌ Gagal menghapus: ' + err.message);
@@ -445,7 +348,6 @@ export default function MyBrainsSaldoPage() {
   if (!dateMap.has(todayKey)) {
     dateMap.set(todayKey, { tanggal: todayKey, pagiCount: 0, soreCount: 0 });
   }
-
   const dateList = [...dateMap.values()].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
 
   const activeRows = allRows.filter(
@@ -455,7 +357,6 @@ export default function MyBrainsSaldoPage() {
       r.judul_label === selectedJudul
   );
 
-  // Hitung ringkasan Pagi vs Sore untuk tanggal & judul terpilih
   const pagiRows = allRows.filter(
     (r) => r.tanggal_key === selectedTanggal && r.sesi_label === 'Pagi' && r.judul_label === selectedJudul
   );
@@ -464,9 +365,8 @@ export default function MyBrainsSaldoPage() {
   );
 
   const pickSummaryTotal = (list, field) => {
-    const sumRow = list.find(
-      (x) =>
-        ['TREG 2', 'PRITI', 'GRAND TOTAL'].includes(String(x.item_label || '').toUpperCase())
+    const sumRow = list.find((x) =>
+      ['TREG 2', 'PRITI', 'GRAND TOTAL'].includes(String(x.item_label || '').toUpperCase())
     );
     if (sumRow) return Number(sumRow[field] || 0);
     return list.reduce((acc, x) => acc + Number(x[field] || 0), 0);
@@ -478,92 +378,144 @@ export default function MyBrainsSaldoPage() {
   const soreCash = pickSummaryTotal(soreRows, 'cash_coll');
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
+    <div className="min-h-screen bg-[#f4f6f9] flex flex-col justify-between text-slate-900">
       <div>
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-sm">
+        {/* Top Accent Bar Khas Telkom Indonesia */}
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#E30613] via-[#b8000b] to-[#0B192C]" />
+
+        <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
           <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-3">
             <div className="flex items-center gap-3">
               <TelkomLogo />
+              <div className="hidden sm:block h-6 w-px bg-slate-200" />
+              <div className="hidden sm:block">
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-[#E30613]">
+                  Enterprise &amp; Business Service
+                </div>
+                <div className="text-xs font-black text-[#0B192C]">Monitoring Saldo Tagihan MyBrains</div>
+              </div>
               <Link
                 href="/dashboard"
-                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1.5 rounded-lg"
+                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1.5 rounded-lg border border-slate-200"
               >
                 ← Dashboard
               </Link>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={selectedJudul}
-                onChange={(e) => setSelectedJudul(e.target.value)}
-                className="text-xs border border-slate-300 rounded-lg px-2.5 py-2 bg-white font-bold text-slate-800"
-              >
-                {REPORT_PRESETS.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-
               <button
                 type="button"
-                onClick={() => openModal('Pagi')}
-                className="text-xs bg-amber-500 hover:bg-amber-600 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
+                onClick={() => openPasteModal('Pagi')}
+                className="text-xs bg-[#0B192C] hover:bg-[#162b4a] text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
               >
-                ☀️ Input Pagi (OCR)
+                📋 Paste Data Pagi
               </button>
 
               <button
                 type="button"
-                onClick={() => openModal('Sore')}
-                className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
+                onClick={() => openPasteModal('Sore')}
+                className="text-xs bg-[#E30613] hover:bg-[#c20410] text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
               >
-                🌇 Input Sore (OCR)
+                📋 Paste Data Sore
               </button>
 
-              <button
-                type="button"
-                onClick={handleClearAll}
-                className="text-xs bg-rose-600 hover:bg-rose-700 text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
-              >
-                🗑️ Hapus Semua
-              </button>
+              {pagiRows.length > 0 && soreRows.length === 0 && (
+                <button
+                  type="button"
+                  onClick={handleCopyPagiToSore}
+                  className="text-xs bg-white hover:bg-slate-50 text-[#0B192C] border border-slate-300 font-bold px-3 py-2 rounded-lg"
+                >
+                  ↪ Salin Pagi → Sore
+                </button>
+              )}
             </div>
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 mt-6 mb-10 space-y-5">
+        <main className="max-w-7xl mx-auto px-4 mt-6 mb-12 space-y-5">
           {statusMsg && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold px-4 py-2.5 rounded-xl">
+            <div className="bg-white border-l-4 border-[#E30613] border border-slate-200 text-slate-900 text-xs font-bold px-4 py-3 rounded-r-xl shadow-sm">
               {statusMsg}
             </div>
           )}
 
-          {/* Perbandingan Pagi vs Sore di Tanggal Terpilih */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">
-                Perbandingan SALDO ({selectedJudul} • {formatTanggalIndo(selectedTanggal)})
+          {/* Tab Jenis Laporan MyBrains */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
+            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2 px-1">
+              Kategori Laporan MyBrains
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {REPORT_PRESETS.map((preset) => {
+                const active = selectedJudul === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSelectedJudul(preset)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                      active
+                        ? 'bg-[#E30613] text-white shadow-sm'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* KPI Executive Bar: Pagi vs Sore */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-[#0B192C]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Posisi Saldo Tagihan ({formatTanggalIndo(selectedTanggal)})
               </div>
-              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-                <span>Pagi: <b>{formatRupiah(pagiSaldo)}</b></span>
-                <span>Sore: <b>{formatRupiah(soreSaldo)}</b></span>
-                <span className="font-mono font-extrabold text-[#1b365d]">
-                  Selisih: {formatRupiah(soreSaldo - pagiSaldo)}
-                </span>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
+                  <div className="text-[10px] font-bold text-slate-500">SESI PAGI</div>
+                  <div className="font-mono font-black text-sm text-[#0B192C] mt-0.5">{formatRupiah(pagiSaldo)}</div>
+                </div>
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
+                  <div className="text-[10px] font-bold text-slate-500">SESI SORE</div>
+                  <div className="font-mono font-black text-sm text-[#E30613] mt-0.5">{formatRupiah(soreSaldo)}</div>
+                </div>
               </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">
-                Perbandingan Cash Coll ({selectedJudul} • {formatTanggalIndo(selectedTanggal)})
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-[#E30613]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Cash Collection ({formatTanggalIndo(selectedTanggal)})
               </div>
-              <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
-                <span>Pagi: <b>{formatRupiah(pagiCash)}</b></span>
-                <span>Sore: <b>{formatRupiah(soreCash)}</b></span>
-                <span className="font-mono font-extrabold text-emerald-700">
-                  Selisih: {formatRupiah(soreCash - pagiCash)}
-                </span>
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
+                  <div className="text-[10px] font-bold text-slate-500">SESI PAGI</div>
+                  <div className="font-mono font-black text-sm text-[#0B192C] mt-0.5">{formatRupiah(pagiCash)}</div>
+                </div>
+                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
+                  <div className="text-[10px] font-bold text-slate-500">SESI SORE</div>
+                  <div className="font-mono font-black text-sm text-emerald-700 mt-0.5">{formatRupiah(soreCash)}</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-[#0B192C] text-white rounded-xl p-4 shadow-sm flex flex-col justify-between">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                Delta Pergerakan Pagi → Sore
+              </div>
+              <div className="mt-2 space-y-1 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-300">Selisih Saldo:</span>
+                  <span className="font-mono font-black text-amber-300">
+                    {soreSaldo - pagiSaldo > 0 ? `+${formatRupiah(soreSaldo - pagiSaldo)}` : formatRupiah(soreSaldo - pagiSaldo)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-300">Selisih Cash Coll:</span>
+                  <span className="font-mono font-black text-emerald-300">
+                    {soreCash - pagiCash > 0 ? `+${formatRupiah(soreCash - pagiCash)}` : formatRupiah(soreCash - pagiCash)}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -572,26 +524,22 @@ export default function MyBrainsSaldoPage() {
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
             <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
               <div>
-                <h2 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  Riwayat Tanggal &amp; Sesi Saldo Tagihan MyBrains (Klik Pagi / Sore)
+                <h2 className="text-xs font-black uppercase tracking-wider text-[#0B192C]">
+                  Arsip Snapshot Harian (Pagi &amp; Sore)
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Menyimpan data terpisah untuk <b>Pagi</b> dan <b>Sore</b> per tanggal.
+                  Klik slot <b>Pagi</b> atau <b>Sore</b> untuk membuka data pada tanggal tersebut.
                 </p>
               </div>
               <input
                 type="date"
                 value={selectedTanggal}
-                onChange={(e) => {
-                  const val = normalizeDateKey(e.target.value);
-                  setSelectedTanggal(val);
-                  setTanggalInput(val);
-                }}
-                className="text-xs border rounded-lg px-2.5 py-1.5 font-mono"
+                onChange={(e) => setSelectedTanggal(normalizeDateKey(e.target.value))}
+                className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {dateList.map((item) => {
                 const isPagiActive = selectedTanggal === item.tanggal && selectedSesi === 'Pagi';
                 const isSoreActive = selectedTanggal === item.tanggal && selectedSesi === 'Sore';
@@ -599,30 +547,30 @@ export default function MyBrainsSaldoPage() {
                 return (
                   <div
                     key={item.tanggal}
-                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 flex flex-col justify-between gap-2.5"
+                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 flex flex-col justify-between gap-2"
                   >
                     <div className="flex justify-between items-center">
-                      <span className="text-xs font-extrabold text-slate-900">
-                        📅 {formatTanggalIndo(item.tanggal)}
+                      <span className="text-xs font-extrabold text-[#0B192C]">
+                        {formatTanggalIndo(item.tanggal)}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-500">{item.tanggal}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{item.tanggal}</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedTanggal(item.tanggal);
                           setSelectedSesi('Pagi');
                         }}
-                        className={`text-left px-3 py-2 rounded-lg border text-xs transition ${
+                        className={`text-left px-2.5 py-1.5 rounded-lg border text-xs transition ${
                           isPagiActive
-                            ? 'bg-amber-500 text-white border-amber-600 font-extrabold shadow-sm'
-                            : 'bg-white hover:bg-amber-50 text-slate-800 border-slate-200 font-bold'
+                            ? 'bg-[#0B192C] text-white border-[#0B192C] font-extrabold'
+                            : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-200 font-bold'
                         }`}
                       >
-                        <div>☀️ Pagi</div>
-                        <div className={`text-[10px] mt-0.5 ${isPagiActive ? 'text-amber-100' : 'text-slate-500'}`}>
+                        <div>Pagi</div>
+                        <div className={`text-[10px] ${isPagiActive ? 'text-slate-300' : 'text-slate-400'}`}>
                           {item.pagiCount > 0 ? `${item.pagiCount} baris` : 'Kosong'}
                         </div>
                       </button>
@@ -633,14 +581,14 @@ export default function MyBrainsSaldoPage() {
                           setSelectedTanggal(item.tanggal);
                           setSelectedSesi('Sore');
                         }}
-                        className={`text-left px-3 py-2 rounded-lg border text-xs transition ${
+                        className={`text-left px-2.5 py-1.5 rounded-lg border text-xs transition ${
                           isSoreActive
-                            ? 'bg-indigo-600 text-white border-indigo-700 font-extrabold shadow-sm'
-                            : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-200 font-bold'
+                            ? 'bg-[#E30613] text-white border-[#E30613] font-extrabold'
+                            : 'bg-white hover:bg-red-50 text-slate-800 border-slate-200 font-bold'
                         }`}
                       >
-                        <div>🌇 Sore</div>
-                        <div className={`text-[10px] mt-0.5 ${isSoreActive ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        <div>Sore</div>
+                        <div className={`text-[10px] ${isSoreActive ? 'text-red-100' : 'text-slate-400'}`}>
                           {item.soreCount > 0 ? `${item.soreCount} baris` : 'Kosong'}
                         </div>
                       </button>
@@ -651,15 +599,27 @@ export default function MyBrainsSaldoPage() {
             </div>
           </div>
 
-          {/* Tabel Utama MyBrains */}
+          {/* Tabel Laporan MyBrains */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
-              <div>
-                <h1 className="text-base md:text-lg font-black text-slate-900">
-                  {selectedJudul} — {formatTanggalIndo(selectedTanggal)} ({selectedSesi})
-                </h1>
-                <p className="text-xs text-slate-500">Pemantauan Saldo Tagihan &amp; Cash Collection MyBrains</p>
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`px-2.5 py-1 rounded text-[11px] font-black uppercase ${
+                    selectedSesi === 'Sore'
+                      ? 'bg-[#E30613] text-white'
+                      : 'bg-[#0B192C] text-white'
+                  }`}
+                >
+                  {selectedSesi}
+                </span>
+                <div>
+                  <h1 className="text-base font-black text-[#0B192C]">
+                    {selectedJudul} — {formatTanggalIndo(selectedTanggal)}
+                  </h1>
+                  <p className="text-[11px] text-slate-500">Witel Priangan Timur • Regional II Jakarta</p>
+                </div>
               </div>
+
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
                   {activeRows.length} Baris
@@ -668,9 +628,9 @@ export default function MyBrainsSaldoPage() {
                   <button
                     type="button"
                     onClick={handleDeleteSnapshot}
-                    className="text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1 rounded-lg"
+                    className="text-[11px] font-bold bg-red-50 hover:bg-red-100 text-[#E30613] border border-red-200 px-3 py-1 rounded-lg"
                   >
-                    Hapus Sesi {selectedSesi} Ini
+                    Hapus Sesi Ini
                   </button>
                 )}
               </div>
@@ -679,55 +639,68 @@ export default function MyBrainsSaldoPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#1b365d] text-white">
-                    <th className="py-2.5 px-3 text-left border border-[#142847]">WITEL / ITEM</th>
-                    <th className="py-2.5 px-2 text-right border border-[#142847]">Billing</th>
-                    <th className="py-2.5 px-2 text-right border border-[#142847]">Cash Coll</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">%C3MR</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">% ACH</th>
-                    <th className="py-2.5 px-2 text-right border border-[#142847]">SALDO</th>
-                    <th className="py-2.5 px-2 text-right border border-[#142847]">GAP</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">GROWTH</th>
-                    <th className="py-2.5 px-2 text-center border border-[#142847]">RANK</th>
+                  <tr className="bg-[#0B192C] text-white">
+                    <th className="py-2.5 px-3 text-left border border-slate-700">WITEL / ITEM</th>
+                    <th className="py-2.5 px-2.5 text-right border border-slate-700">Billing</th>
+                    <th className="py-2.5 px-2.5 text-right border border-slate-700">Cash Coll</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">%C3MR</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">% ACH</th>
+                    <th className="py-2.5 px-2.5 text-right border border-slate-700">SALDO</th>
+                    <th className="py-2.5 px-2.5 text-right border border-slate-700">GAP</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">GROWTH</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">RANK</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activeRows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="p-8 text-center text-slate-500">
-                        Belum ada data <b>{selectedJudul}</b> untuk <b>{formatTanggalIndo(selectedTanggal)}</b> sesi <b>{selectedSesi}</b>.
-                        Klik <b>☀️ Input Pagi (OCR)</b> atau <b>🌇 Input Sore (OCR)</b>.
+                      <td colSpan={9} className="p-10 text-center text-slate-500">
+                        Belum ada data <b>{selectedJudul}</b> pada <b>{formatTanggalIndo(selectedTanggal)} ({selectedSesi})</b>.
+                        <div className="mt-3 flex justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openPasteModal(selectedSesi)}
+                            className="bg-[#E30613] hover:bg-[#c20410] text-white text-xs font-bold px-4 py-2 rounded-lg"
+                          >
+                            📋 Paste Tabel Sekarang
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ) : (
-                    activeRows.map((r) => (
-                      <tr
-                        key={r.id}
-                        className={
-                          r.is_summary
-                            ? 'bg-amber-100/80 font-extrabold text-slate-900'
-                            : 'hover:bg-slate-50 text-slate-800'
-                        }
-                      >
-                        <td className="py-1.5 px-3 border border-slate-200">{r.item_label}</td>
-                        <td className="py-1.5 px-2 text-right border border-slate-200 font-mono">
-                          {formatRupiah(r.billing)}
-                        </td>
-                        <td className="py-1.5 px-2 text-right border border-slate-200 font-mono">
-                          {formatRupiah(r.cash_coll)}
-                        </td>
-                        <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.pct_c3mr}</td>
-                        <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.pct_ach}</td>
-                        <td className="py-1.5 px-2 text-right border border-slate-200 font-mono">
-                          {formatRupiah(r.saldo)}
-                        </td>
-                        <td className="py-1.5 px-2 text-right border border-slate-200 font-mono">
-                          {formatRupiah(r.gap)}
-                        </td>
-                        <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.growth}</td>
-                        <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.rank_label}</td>
-                      </tr>
-                    ))
+                    activeRows.map((r) => {
+                      const up = String(r.item_label || '').toUpperCase();
+                      const isPritiHighlight = up === 'PRIANGAN TIMUR' || up === 'TASIKMALAYA';
+                      const isGrandTotal = up === 'TREG 2' || up === 'PRITI' || up === 'GRAND TOTAL';
+
+                      let rowClass = 'hover:bg-slate-50 text-slate-800';
+                      if (isGrandTotal) rowClass = 'bg-[#0B192C] text-white font-extrabold';
+                      else if (isPritiHighlight || r.is_summary) rowClass = 'bg-amber-100/90 text-slate-950 font-extrabold';
+
+                      return (
+                        <tr key={r.id} className={rowClass}>
+                          <td className="py-2 px-3 border border-slate-200">{r.item_label}</td>
+                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                            {formatRupiah(r.billing)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                            {formatRupiah(r.cash_coll)}
+                          </td>
+                          <td className="py-2 px-2 text-center border border-slate-200 font-mono">{r.pct_c3mr}</td>
+                          <td className="py-2 px-2 text-center border border-slate-200 font-mono">{r.pct_ach}</td>
+                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                            {formatRupiah(r.saldo)}
+                          </td>
+                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                            {formatRupiah(r.gap)}
+                          </td>
+                          <td className="py-2 px-2 text-center border border-slate-200 font-mono">{r.growth}</td>
+                          <td className="py-2 px-2 text-center border border-slate-200 font-mono font-bold">
+                            {r.rank_label}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -736,21 +709,23 @@ export default function MyBrainsSaldoPage() {
         </main>
       </div>
 
-      {/* Modal Upload Screenshot OCR */}
+      {/* Modal Smart Copy-Paste Tabel */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="bg-[#1b365d] text-white px-5 py-3.5 flex justify-between items-center">
-              <h2 className="text-sm font-bold">
-                Upload Screenshot MyBrains (OCR) — {formatTanggalIndo(tanggalInput)} ({sesiInput})
-              </h2>
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="bg-[#0B192C] text-white px-5 py-3.5 flex justify-between items-center border-b-4 border-[#E30613]">
+              <div>
+                <h2 className="text-sm font-black">
+                  Copy-Paste Tabel MyBrains — {formatTanggalIndo(tanggalInput)} ({sesiInput})
+                </h2>
+                <p className="text-[11px] text-slate-300">
+                  Blok baris tabel di Excel / Google Sheets / MyBrains lalu tekan Ctrl+C dan Ctrl+V di bawah
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  resetDraft();
-                  setShowModal(false);
-                }}
-                className="text-white/80 hover:text-white"
+                onClick={() => setShowModal(false)}
+                className="text-white/80 hover:text-white text-sm font-bold px-2"
               >
                 ✖
               </button>
@@ -763,35 +738,29 @@ export default function MyBrainsSaldoPage() {
                   <input
                     type="date"
                     value={tanggalInput}
-                    onChange={(e) => {
-                      resetDraft();
-                      setTanggalInput(normalizeDateKey(e.target.value));
-                    }}
-                    className="w-full border rounded-lg p-2"
+                    onChange={(e) => setTanggalInput(normalizeDateKey(e.target.value))}
+                    className="w-full border border-slate-300 rounded-lg p-2 font-mono"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Sesi</label>
                   <select
                     value={sesiInput}
-                    onChange={(e) => {
-                      resetDraft();
-                      setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi');
-                    }}
-                    className="w-full border rounded-lg p-2 bg-white font-bold"
+                    onChange={(e) => setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi')}
+                    className="w-full border border-slate-300 rounded-lg p-2 bg-white font-bold"
                   >
-                    <option value="Pagi">☀️ Pagi</option>
-                    <option value="Sore">🌇 Sore</option>
+                    <option value="Pagi">Pagi</option>
+                    <option value="Sore">Sore</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Jenis Tabel / Judul</label>
+                  <label className="block font-bold text-slate-700 mb-1">Jenis Laporan</label>
                   <input
                     list="mybrains-presets"
                     type="text"
                     value={judulInput}
                     onChange={(e) => setJudulInput(e.target.value)}
-                    className="w-full border rounded-lg p-2 font-bold"
+                    className="w-full border border-slate-300 rounded-lg p-2 font-bold"
                   />
                   <datalist id="mybrains-presets">
                     {REPORT_PRESETS.map((p) => (
@@ -802,55 +771,135 @@ export default function MyBrainsSaldoPage() {
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Pilih Foto Screenshot MyBrains</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  disabled={ocrLoading || saving}
-                  onChange={handleImageChange}
-                  className="w-full border rounded-lg p-2 text-xs bg-slate-50"
+                <div className="flex justify-between items-center mb-1">
+                  <label className="font-bold text-slate-700">Tempel Data Tabel (Ctrl+V):</label>
+                  <span className="text-[11px] font-bold text-[#E30613]">
+                    {draftItems.length} baris siap disimpan
+                  </span>
+                </div>
+                <textarea
+                  rows={5}
+                  value={pasteText}
+                  onChange={(e) => handlePasteChange(e.target.value)}
+                  placeholder={"Contoh tempel langsung dari Excel/Sheets:\nBanjar\t1,365,086,388\t416,973,134\t30.55%\t31.17%\t948,113,254\t920,811,526\t4.13%\t1"}
+                  className="w-full border border-slate-300 rounded-xl p-3 font-mono text-[11px] bg-slate-50 focus:bg-white focus:border-[#E30613] outline-none"
                 />
               </div>
 
-              {ocrLoading && (
-                <div className="bg-blue-50 border border-blue-200 text-blue-900 p-3 rounded-xl font-bold">
-                  🔍 Sedang scan otomatis (2 pass OCR)... {ocrProgress}%
-                </div>
-              )}
-
-              {previewSrc && (
-                <div className="border rounded-xl p-3 bg-slate-50 space-y-2">
-                  <div className="flex justify-between items-center">
-                    <span className="font-bold text-slate-700">Foto Screenshot:</span>
-                    <span className="font-bold text-emerald-700">{draftItems.length} baris terdeteksi</span>
-                  </div>
-                  <img
-                    src={previewSrc}
-                    alt="Preview Screenshot MyBrains"
-                    className="max-h-56 object-contain rounded border bg-white mx-auto"
-                  />
+              {draftItems.length > 0 && (
+                <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                  <table className="w-full text-[11px] border-collapse">
+                    <thead>
+                      <tr className="bg-slate-800 text-white">
+                        <th className="p-2 text-left">WITEL / ITEM</th>
+                        <th className="p-2 text-right">Billing</th>
+                        <th className="p-2 text-right">Cash Coll</th>
+                        <th className="p-2 text-center">%C3MR</th>
+                        <th className="p-2 text-center">% ACH</th>
+                        <th className="p-2 text-right">SALDO</th>
+                        <th className="p-2 text-right">GAP</th>
+                        <th className="p-2 text-center">GROWTH</th>
+                        <th className="p-2 text-center">RANK</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {draftItems.map((row, idx) => (
+                        <tr key={idx} className="border-t border-slate-200">
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.item_label}
+                              onChange={(e) => updateDraftCell(idx, 'item_label', e.target.value)}
+                              className="w-36 border border-slate-200 rounded px-1.5 py-1 font-bold"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.billing}
+                              onChange={(e) => updateDraftCell(idx, 'billing', e.target.value)}
+                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.cash_coll}
+                              onChange={(e) => updateDraftCell(idx, 'cash_coll', e.target.value)}
+                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.pct_c3mr}
+                              onChange={(e) => updateDraftCell(idx, 'pct_c3mr', e.target.value)}
+                              className="w-16 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.pct_ach}
+                              onChange={(e) => updateDraftCell(idx, 'pct_ach', e.target.value)}
+                              className="w-16 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.saldo}
+                              onChange={(e) => updateDraftCell(idx, 'saldo', e.target.value)}
+                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.gap}
+                              onChange={(e) => updateDraftCell(idx, 'gap', e.target.value)}
+                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.growth}
+                              onChange={(e) => updateDraftCell(idx, 'growth', e.target.value)}
+                              className="w-16 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={row.rank_label}
+                              onChange={(e) => updateDraftCell(idx, 'rank_label', e.target.value)}
+                              className="w-12 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
 
-            <div className="bg-slate-50 px-5 py-3.5 border-t flex justify-end gap-2">
+            <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  resetDraft();
-                  setShowModal(false);
-                }}
-                className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border rounded-lg"
+                onClick={() => setShowModal(false)}
+                className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 rounded-lg"
               >
                 Batal
               </button>
               <button
                 type="button"
-                disabled={saving || ocrLoading || draftItems.length === 0}
+                disabled={saving || draftItems.length === 0}
                 onClick={handleSave}
-                className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
+                className="px-5 py-2 text-xs font-bold text-white bg-[#E30613] hover:bg-[#c20410] rounded-lg disabled:opacity-50"
               >
-                {saving ? 'Menyimpan...' : `Simpan Data (${draftItems.length})`}
+                {saving ? 'Menyimpan...' : `Simpan ${draftItems.length} Baris`}
               </button>
             </div>
           </div>
