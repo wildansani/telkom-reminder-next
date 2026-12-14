@@ -15,6 +15,13 @@ const toDate = (v) => {
 
 const toSesi = (v) => (String(v ?? '').trim().toLowerCase() === 'sore' ? 'Sore' : 'Pagi');
 
+const toRowKind = (v) => {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (s === 'datel') return 'datel';
+  if (s === 'grand_total') return 'grand_total';
+  return 'telda';
+};
+
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -27,7 +34,9 @@ export async function GET(request) {
       SELECT id, user_id, tanggal_visit, sesi, datel, nama_telda,
              pickup, dikunjungi, bertemu, janji_bayar, lunas,
              COALESCE(ach_pct, '') AS ach_pct,
-             COALESCE(kode_ar, '') AS kode_ar, created_at
+             COALESCE(kode_ar, '') AS kode_ar,
+             COALESCE(row_kind, 'telda') AS row_kind,
+             created_at
       FROM visit_collection
       WHERE user_id = ${userId}
       ORDER BY tanggal_visit DESC, CASE WHEN sesi = 'Sore' THEN 2 ELSE 1 END DESC, id ASC
@@ -68,11 +77,12 @@ export async function POST(request) {
         lunas: toInt(it?.lunas),
         ach_pct: String(it?.ach_pct || '').trim(),
         kode_ar: String(it?.kode_ar || '').trim(),
+        row_kind: toRowKind(it?.row_kind),
       }))
       .filter((it) => it.nama_telda.length > 0);
 
     if (cleanItems.length === 0) {
-      return NextResponse.json({ message: 'Tidak ada baris TELDA valid untuk disimpan' }, { status: 400 });
+      return NextResponse.json({ message: 'Tidak ada baris data valid untuk disimpan' }, { status: 400 });
     }
 
     await sql`
@@ -84,7 +94,7 @@ export async function POST(request) {
 
     await sql`
       INSERT INTO visit_collection
-        (user_id, tanggal_visit, sesi, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, ach_pct, kode_ar)
+        (user_id, tanggal_visit, sesi, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, ach_pct, kode_ar, row_kind)
       SELECT
         ${userId}::int,
         ${tanggalVisit}::date,
@@ -97,7 +107,8 @@ export async function POST(request) {
         t.janji_bayar,
         t.lunas,
         t.ach_pct,
-        t.kode_ar
+        t.kode_ar,
+        t.row_kind
       FROM unnest(
         ${cleanItems.map((x) => x.datel)}::text[],
         ${cleanItems.map((x) => x.nama_telda)}::text[],
@@ -107,8 +118,9 @@ export async function POST(request) {
         ${cleanItems.map((x) => x.janji_bayar)}::int[],
         ${cleanItems.map((x) => x.lunas)}::int[],
         ${cleanItems.map((x) => x.ach_pct)}::text[],
-        ${cleanItems.map((x) => x.kode_ar)}::text[]
-      ) AS t(datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, ach_pct, kode_ar)
+        ${cleanItems.map((x) => x.kode_ar)}::text[],
+        ${cleanItems.map((x) => x.row_kind)}::text[]
+      ) AS t(datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, ach_pct, kode_ar, row_kind)
     `;
 
     return NextResponse.json(
