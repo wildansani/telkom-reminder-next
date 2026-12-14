@@ -16,8 +16,15 @@ const KNOWN_DATELS = [
 ];
 
 function normalizeDateKey(val) {
-  const s = String(val ?? '').slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date().toISOString().slice(0, 10);
+  const s = String(val ?? '').trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const dm = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dm) {
+    const dd = dm[1].padStart(2, '0');
+    const mm = dm[2].padStart(2, '0');
+    return `${dm[3]}-${mm}-${dd}`;
+  }
+  return new Date().toISOString().slice(0, 10);
 }
 
 function formatTanggalIndo(dateKey) {
@@ -40,11 +47,15 @@ function calcAchPct(lunas, pickup) {
   return `${Math.round((l / p) * 100)}%`;
 }
 
-function detectDatelHeader(text) {
-  const up = String(text || '').toUpperCase().replace(/[^A-Z\s]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!up) return null;
+function detectDatelName(text) {
+  const clean = String(text || '')
+    .toUpperCase()
+    .replace(/[^A-Z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return null;
   for (const d of KNOWN_DATELS) {
-    if (up === d || up.startsWith(d + ' ')) return d;
+    if (clean === d || clean.startsWith(d + ' ')) return d;
   }
   return null;
 }
@@ -70,20 +81,19 @@ function parsePastedVisitText(rawText) {
       continue;
     }
 
-    // Jika baris dipisah Tab (copy dari Excel/Sheets)
+    // Format Tab-separated (copy langsung dari Excel / Google Sheets / Tabel)
     if (line.includes('\t')) {
       const cells = line.split('\t').map((c) => c.trim());
-      const firstUp = String(cells[0] || '').toUpperCase();
-      const matchedDatel = detectDatelHeader(firstUp);
+      const firstCell = String(cells[0] || '').trim();
+      if (!firstCell) continue;
 
+      const matchedDatel = detectDatelName(firstCell);
       if (matchedDatel) {
         currentDatel = matchedDatel;
-        // Jika baris Datel hanya ringkasan grup (seperti BANJAR 10 10 10 0 3 60%), lewati agar tidak dobel dengan baris TELDA
         continue;
       }
 
-      const namaTelda = String(cells[0] || '').trim();
-      if (!namaTelda || /^\d+$/.test(namaTelda)) continue;
+      if (/^\d+$/.test(firstCell)) continue;
 
       const pickup = Number(String(cells[1] || '0').replace(/[^0-9]/g, '')) || 0;
       const dikunjungi = Number(String(cells[2] || '0').replace(/[^0-9]/g, '')) || 0;
@@ -93,7 +103,7 @@ function parsePastedVisitText(rawText) {
 
       items.push({
         datel: currentDatel,
-        nama_telda: namaTelda,
+        nama_telda: firstCell,
         pickup,
         dikunjungi,
         bertemu,
@@ -103,7 +113,7 @@ function parsePastedVisitText(rawText) {
       continue;
     }
 
-    // Jika baris dipisah spasi (copy dari pesan WA/Telegram/tabel teks)
+    // Format teks biasa / spasi (copy dari pesan WA/Telegram)
     const tokens = line.split(/\s+/).filter(Boolean);
     const nums = [];
     let splitIdx = tokens.length;
@@ -123,8 +133,7 @@ function parsePastedVisitText(rawText) {
     }
 
     const prefix = tokens.slice(0, splitIdx).join(' ').trim();
-    const matchedDatel = detectDatelHeader(prefix);
-
+    const matchedDatel = detectDatelName(prefix);
     if (matchedDatel) {
       currentDatel = matchedDatel;
       continue;
@@ -151,6 +160,7 @@ export default function VisitCollectionPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
   const [allRows, setAllRows] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const [selectedTanggal, setSelectedTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedSesi, setSelectedSesi] = useState('Pagi');
@@ -161,6 +171,7 @@ export default function VisitCollectionPage() {
   const [pasteText, setPasteText] = useState('');
   const [draftItems, setDraftItems] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
   useEffect(() => {
@@ -175,14 +186,15 @@ export default function VisitCollectionPage() {
   }, [router]);
 
   const loadRows = async (userId, targetTgl = null, targetSesi = null) => {
+    setLoading(true);
     try {
-      const res = await fetch(`/api/visit?userId=${userId}`);
+      const res = await fetch(`/api/visit?userId=${userId}`, { cache: 'no-store' });
       const json = await res.json();
       if (res.ok) {
         const list = (json.data || []).map((r) => ({
           ...r,
           tanggal_key: normalizeDateKey(r.tanggal_visit),
-          sesi_label: r.sesi === 'Sore' ? 'Sore' : 'Pagi',
+          sesi_label: String(r.sesi || '').toLowerCase() === 'sore' ? 'Sore' : 'Pagi',
         }));
         setAllRows(list);
 
@@ -196,6 +208,8 @@ export default function VisitCollectionPage() {
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -210,18 +224,6 @@ export default function VisitCollectionPage() {
   const handlePasteChange = (val) => {
     setPasteText(val);
     setDraftItems(parsePastedVisitText(val));
-  };
-
-  const updateDraftCell = (index, field, value) => {
-    setDraftItems((prev) =>
-      prev.map((row, i) => {
-        if (i !== index) return row;
-        if (['pickup', 'dikunjungi', 'bertemu', 'janji_bayar', 'lunas'].includes(field)) {
-          return { ...row, [field]: Number(value) || 0 };
-        }
-        return { ...row, [field]: value };
-      })
-    );
   };
 
   const handleSave = async () => {
@@ -262,18 +264,32 @@ export default function VisitCollectionPage() {
   };
 
   const handleDeleteSnapshot = async () => {
-    if (!confirm(`Hapus data Visit Collection ${formatTanggalIndo(selectedTanggal)} (${selectedSesi})?`)) return;
+    const tglTarget = normalizeDateKey(selectedTanggal);
+    const sesiTarget = selectedSesi === 'Sore' ? 'Sore' : 'Pagi';
+
+    if (!confirm(`Hapus seluruh data Visit Collection pada ${formatTanggalIndo(tglTarget)} (${sesiTarget})?`)) {
+      return;
+    }
+
+    setDeleting(true);
     try {
       const res = await fetch(
-        `/api/visit?clearAllUserId=${user.id}&tanggal=${encodeURIComponent(selectedTanggal)}&sesi=${encodeURIComponent(selectedSesi)}`,
-        { method: 'DELETE' }
+        `/api/visit?clearAllUserId=${encodeURIComponent(user.id)}&tanggal=${encodeURIComponent(tglTarget)}&sesi=${encodeURIComponent(sesiTarget)}`,
+        { method: 'DELETE', cache: 'no-store' }
       );
-      if (res.ok) {
-        setStatusMsg('🗑️ Sesi terpilih dihapus.');
-        await loadRows(user.id);
-      }
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message || 'Gagal menghapus data');
+
+      // Langsung bersihkan baris sesi yang dihapus di state agar tampilan segera kosong
+      setAllRows((prev) =>
+        prev.filter((r) => !(r.tanggal_key === tglTarget && r.sesi_label === sesiTarget))
+      );
+      setStatusMsg(`🗑️ Sesi ${sesiTarget} tanggal ${formatTanggalIndo(tglTarget)} berhasil dihapus.`);
+      await loadRows(user.id, tglTarget, sesiTarget);
     } catch (err) {
       alert('❌ Gagal menghapus: ' + err.message);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -294,6 +310,10 @@ export default function VisitCollectionPage() {
   if (!dateMap.has(todayKey)) {
     dateMap.set(todayKey, { tanggal: todayKey, pagiCount: 0, soreCount: 0 });
   }
+  if (!dateMap.has(selectedTanggal)) {
+    dateMap.set(selectedTanggal, { tanggal: selectedTanggal, pagiCount: 0, soreCount: 0 });
+  }
+
   const dateList = [...dateMap.values()].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
 
   const activeRows = allRows.filter(
@@ -459,9 +479,7 @@ export default function VisitCollectionPage() {
               <div className="flex items-center gap-2.5">
                 <span
                   className={`px-2.5 py-1 rounded text-[11px] font-black uppercase ${
-                    selectedSesi === 'Sore'
-                      ? 'bg-[#E30613] text-white'
-                      : 'bg-[#0B192C] text-white'
+                    selectedSesi === 'Sore' ? 'bg-[#E30613] text-white' : 'bg-[#0B192C] text-white'
                   }`}
                 >
                   {selectedSesi}
@@ -481,10 +499,11 @@ export default function VisitCollectionPage() {
                 {activeRows.length > 0 && (
                   <button
                     type="button"
+                    disabled={deleting}
                     onClick={handleDeleteSnapshot}
-                    className="text-[11px] font-bold bg-red-50 hover:bg-red-100 text-[#E30613] border border-red-200 px-3 py-1 rounded-lg"
+                    className="text-[11px] font-bold bg-red-50 hover:bg-red-100 text-[#E30613] border border-red-200 px-3 py-1 rounded-lg disabled:opacity-50"
                   >
-                    Hapus Sesi Ini
+                    {deleting ? 'Menghapus...' : 'Hapus Sesi Ini'}
                   </button>
                 )}
               </div>
@@ -504,7 +523,13 @@ export default function VisitCollectionPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {activeRows.length === 0 ? (
+                  {loading ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-500">
+                        Memuat data Visit Collection...
+                      </td>
+                    </tr>
+                  ) : activeRows.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-10 text-center text-slate-500">
                         Belum ada data Visit Collection pada <b>{formatTanggalIndo(selectedTanggal)} ({selectedSesi})</b>.
@@ -535,12 +560,7 @@ export default function VisitCollectionPage() {
                         );
 
                         return (
-                          <FragmentGroup
-                            key={datel}
-                            datel={datel}
-                            sub={sub}
-                            rows={rows}
-                          />
+                          <FragmentGroup key={datel} datel={datel} sub={sub} rows={rows} />
                         );
                       })}
                       <tr className="bg-[#0B192C] text-white font-extrabold">
@@ -563,24 +583,20 @@ export default function VisitCollectionPage() {
         </main>
       </div>
 
-      {/* Modal Copy-Paste */}
+      {/* Modal Paste Tabel */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
             <div className="bg-[#0B192C] text-white px-5 py-3.5 flex justify-between items-center border-b-4 border-[#E30613]">
               <div>
                 <h2 className="text-sm font-black">
-                  Copy-Paste Tabel Visit Collection — {formatTanggalIndo(tanggalInput)} ({sesiInput})
+                  Paste Tabel Visit Collection — {formatTanggalIndo(tanggalInput)} ({sesiInput})
                 </h2>
                 <p className="text-[11px] text-slate-300">
-                  Tempel langsung dari Excel, Google Sheets, atau laporan teks WhatsApp/Telegram
+                  Tempelkan tabel dari Excel / Google Sheets / teks laporan lalu klik Simpan
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="text-white/80 hover:text-white text-sm font-bold px-2"
-              >
+              <button type="button" onClick={() => setShowModal(false)} className="text-white/80 hover:text-white text-sm font-bold px-2">
                 ✖
               </button>
             </div>
@@ -617,10 +633,10 @@ export default function VisitCollectionPage() {
                   </span>
                 </div>
                 <textarea
-                  rows={5}
+                  rows={6}
                   value={pasteText}
                   onChange={(e) => handlePasteChange(e.target.value)}
-                  placeholder={"Tempelkan tabel Visit Collection di sini (mendukung format Excel/Sheets maupun teks WA)..."}
+                  placeholder={"Tempelkan data Visit Collection di sini..."}
                   className="w-full border border-slate-300 rounded-xl p-3 font-mono text-[11px] bg-slate-50 focus:bg-white focus:border-[#E30613] outline-none"
                 />
               </div>
@@ -642,62 +658,13 @@ export default function VisitCollectionPage() {
                     <tbody>
                       {draftItems.map((row, idx) => (
                         <tr key={idx} className="border-t border-slate-200">
-                          <td className="p-1.5">
-                            <input
-                              type="text"
-                              value={row.datel}
-                              onChange={(e) => updateDraftCell(idx, 'datel', e.target.value.toUpperCase())}
-                              className="w-28 border border-slate-200 rounded px-1.5 py-1 font-bold"
-                            />
-                          </td>
-                          <td className="p-1.5">
-                            <input
-                              type="text"
-                              value={row.nama_telda}
-                              onChange={(e) => updateDraftCell(idx, 'nama_telda', e.target.value)}
-                              className="w-44 border border-slate-200 rounded px-1.5 py-1"
-                            />
-                          </td>
-                          <td className="p-1.5 text-center">
-                            <input
-                              type="number"
-                              value={row.pickup}
-                              onChange={(e) => updateDraftCell(idx, 'pickup', e.target.value)}
-                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
-                            />
-                          </td>
-                          <td className="p-1.5 text-center">
-                            <input
-                              type="number"
-                              value={row.dikunjungi}
-                              onChange={(e) => updateDraftCell(idx, 'dikunjungi', e.target.value)}
-                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
-                            />
-                          </td>
-                          <td className="p-1.5 text-center">
-                            <input
-                              type="number"
-                              value={row.bertemu}
-                              onChange={(e) => updateDraftCell(idx, 'bertemu', e.target.value)}
-                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
-                            />
-                          </td>
-                          <td className="p-1.5 text-center">
-                            <input
-                              type="number"
-                              value={row.janji_bayar}
-                              onChange={(e) => updateDraftCell(idx, 'janji_bayar', e.target.value)}
-                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
-                            />
-                          </td>
-                          <td className="p-1.5 text-center">
-                            <input
-                              type="number"
-                              value={row.lunas}
-                              onChange={(e) => updateDraftCell(idx, 'lunas', e.target.value)}
-                              className="w-14 border border-slate-200 rounded px-1 py-1 text-center font-mono"
-                            />
-                          </td>
+                          <td className="p-1.5 font-bold">{row.datel}</td>
+                          <td className="p-1.5">{row.nama_telda}</td>
+                          <td className="p-1.5 text-center font-mono">{row.pickup}</td>
+                          <td className="p-1.5 text-center font-mono">{row.dikunjungi}</td>
+                          <td className="p-1.5 text-center font-mono">{row.bertemu}</td>
+                          <td className="p-1.5 text-center font-mono">{row.janji_bayar}</td>
+                          <td className="p-1.5 text-center font-mono">{row.lunas}</td>
                         </tr>
                       ))}
                     </tbody>
