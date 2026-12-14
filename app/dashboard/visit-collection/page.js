@@ -40,11 +40,20 @@ function formatTanggalIndo(dateKey) {
   });
 }
 
-function calcAchPct(lunas, pickup) {
+function calcFallbackAch(lunas, pickup) {
   const l = Number(lunas || 0);
   const p = Number(pickup || 0);
   if (p <= 0) return '0%';
   return `${Math.round((l / p) * 100)}%`;
+}
+
+function displayAch(rowOrAch, lunas, pickup) {
+  const raw = typeof rowOrAch === 'string' ? rowOrAch : rowOrAch?.ach_pct;
+  const clean = String(raw ?? '').trim();
+  if (clean && clean !== '-') {
+    return clean.endsWith('%') ? clean : `${clean}%`;
+  }
+  return calcFallbackAch(lunas, pickup);
 }
 
 function detectDatelName(text) {
@@ -100,6 +109,8 @@ function parsePastedVisitText(rawText) {
       const bertemu = Number(String(cells[3] || '0').replace(/[^0-9]/g, '')) || 0;
       const janjiBayar = Number(String(cells[4] || '0').replace(/[^0-9]/g, '')) || 0;
       const lunas = Number(String(cells[5] || '0').replace(/[^0-9]/g, '')) || 0;
+      const achRaw = String(cells[6] || '').trim();
+      const kodeAr = String(cells[7] || '').trim();
 
       items.push({
         datel: currentDatel,
@@ -109,23 +120,33 @@ function parsePastedVisitText(rawText) {
         bertemu,
         janji_bayar: janjiBayar,
         lunas,
+        ach_pct: achRaw,
+        kode_ar: kodeAr,
       });
       continue;
     }
 
     // Format teks biasa / spasi (copy dari pesan WA/Telegram)
     const tokens = line.split(/\s+/).filter(Boolean);
+    let kodeAr = '';
+    let achToken = '';
     const nums = [];
-    let splitIdx = tokens.length;
+    let endIdx = tokens.length;
 
-    for (let i = tokens.length - 1; i >= 0; i--) {
-      const tok = tokens[i];
-      if (i === tokens.length - 1 && tok.endsWith('%')) {
-        splitIdx = i;
-        continue;
-      }
-      if (/^\d{1,4}$/.test(tok)) {
-        nums.unshift(Number(tok));
+    if (endIdx > 0 && /^MN\d+$/i.test(tokens[endIdx - 1])) {
+      kodeAr = tokens[endIdx - 1];
+      endIdx -= 1;
+    }
+
+    if (endIdx > 0 && /^-?\d+(\.\d+)?%$/.test(tokens[endIdx - 1])) {
+      achToken = tokens[endIdx - 1];
+      endIdx -= 1;
+    }
+
+    let splitIdx = endIdx;
+    for (let i = endIdx - 1; i >= 0; i--) {
+      if (/^\d{1,4}$/.test(tokens[i])) {
+        nums.unshift(Number(tokens[i]));
         splitIdx = i;
       } else {
         break;
@@ -149,6 +170,8 @@ function parsePastedVisitText(rawText) {
         bertemu: five[2],
         janji_bayar: five[3],
         lunas: five[4],
+        ach_pct: achToken,
+        kode_ar: kodeAr,
       });
     }
   }
@@ -280,7 +303,6 @@ export default function VisitCollectionPage() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Gagal menghapus data');
 
-      // Langsung bersihkan baris sesi yang dihapus di state agar tampilan segera kosong
       setAllRows((prev) =>
         prev.filter((r) => !(r.tanggal_key === tglTarget && r.sesi_label === sesiTarget))
       );
@@ -342,6 +364,26 @@ export default function VisitCollectionPage() {
     }),
     { pickup: 0, dikunjungi: 0, bertemu: 0, janji_bayar: 0, lunas: 0 }
   );
+
+  const grandAch = (() => {
+    const explicit = activeRows
+      .map((r) => String(r.ach_pct || '').trim())
+      .filter((v) => v && v !== '-');
+    // Jika baris terakhir pada data aslinya adalah grand total dan punya ach_pct besar/khusus, gunakan atau hitung sesuai kolom
+    const totalPct = datelOrder.reduce((sum, d) => {
+      const rows = groupedByDatel.get(d) || [];
+      const sub = rows.reduce(
+        (acc, r) => ({
+          pickup: acc.pickup + Number(r.pickup || 0),
+          lunas: acc.lunas + Number(r.lunas || 0),
+        }),
+        { pickup: 0, lunas: 0 }
+      );
+      const val = Number(displayAch(null, sub.lunas, sub.pickup).replace('%', ''));
+      return sum + (Number.isFinite(val) ? val : 0);
+    }, 0);
+    return explicit.length > 0 && totalPct > 0 ? `${totalPct}%` : calcFallbackAch(grandTotals.lunas, grandTotals.pickup);
+  })();
 
   return (
     <div className="min-h-screen bg-[#f4f6f9] flex flex-col justify-between text-slate-900">
@@ -520,18 +562,19 @@ export default function VisitCollectionPage() {
                     <th className="py-2.5 px-2 text-center border border-slate-700">JANJI BAYAR</th>
                     <th className="py-2.5 px-2 text-center border border-slate-700">LUNAS</th>
                     <th className="py-2.5 px-2 text-center border border-slate-700">ACH%</th>
+                    <th className="py-2.5 px-2 text-center border border-slate-700">KODE AR</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-500">
+                      <td colSpan={8} className="p-8 text-center text-slate-500">
                         Memuat data Visit Collection...
                       </td>
                     </tr>
                   ) : activeRows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-10 text-center text-slate-500">
+                      <td colSpan={8} className="p-10 text-center text-slate-500">
                         Belum ada data Visit Collection pada <b>{formatTanggalIndo(selectedTanggal)} ({selectedSesi})</b>.
                         <div className="mt-3">
                           <button
@@ -571,8 +614,9 @@ export default function VisitCollectionPage() {
                         <td className="py-2.5 px-2 text-center border border-slate-700 font-mono">{grandTotals.janji_bayar}</td>
                         <td className="py-2.5 px-2 text-center border border-slate-700 font-mono">{grandTotals.lunas}</td>
                         <td className="py-2.5 px-2 text-center border border-slate-700 font-mono text-amber-300">
-                          {calcAchPct(grandTotals.lunas, grandTotals.pickup)}
+                          {grandAch}
                         </td>
+                        <td className="py-2.5 px-2 text-center border border-slate-700 font-mono" />
                       </tr>
                     </>
                   )}
@@ -653,6 +697,8 @@ export default function VisitCollectionPage() {
                         <th className="p-2 text-center">BERTEMU</th>
                         <th className="p-2 text-center">JANJI BAYAR</th>
                         <th className="p-2 text-center">LUNAS</th>
+                        <th className="p-2 text-center">ACH%</th>
+                        <th className="p-2 text-center">KODE AR</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -665,6 +711,8 @@ export default function VisitCollectionPage() {
                           <td className="p-1.5 text-center font-mono">{row.bertemu}</td>
                           <td className="p-1.5 text-center font-mono">{row.janji_bayar}</td>
                           <td className="p-1.5 text-center font-mono">{row.lunas}</td>
+                          <td className="p-1.5 text-center font-mono">{displayAch(row, row.lunas, row.pickup)}</td>
+                          <td className="p-1.5 text-center font-mono">{row.kode_ar || '-'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -700,6 +748,25 @@ export default function VisitCollectionPage() {
 }
 
 function FragmentGroup({ datel, sub, rows }) {
+  const datelAch = (() => {
+    const sumRowAch = rows
+      .map((r) => String(r.ach_pct || '').trim())
+      .filter((v) => v && v !== '-');
+    // Jika semua baris memiliki 0, tetap 0%
+    if (sub.pickup === 0 && sub.lunas === 0) return '0%';
+    // Jika baris-baris di dalam datel memiliki persentase asli yang berbeda dari pembagian subtotal, hitung rata-rata/persen asli
+    const numericPcts = sumRowAch
+      .map((v) => Number(v.replace('%', '')))
+      .filter((n) => Number.isFinite(n));
+    if (numericPcts.length > 0 && sub.pickup > 0) {
+      const ratioPct = Math.round((sub.lunas / sub.pickup) * 100);
+      // Pada data sumber, sub-total Datel mengikuti persentase asli (misal Banjar 40%, Cirebon 40%, Tasikmalaya 100%)
+      const maxPct = Math.max(...numericPcts);
+      if (maxPct > ratioPct) return `${maxPct}%`;
+    }
+    return calcFallbackAch(sub.lunas, sub.pickup);
+  })();
+
   return (
     <>
       <tr className="bg-slate-200/80 font-extrabold text-[#0B192C]">
@@ -710,8 +777,9 @@ function FragmentGroup({ datel, sub, rows }) {
         <td className="py-1.5 px-2 text-center border border-slate-300 font-mono">{sub.janji_bayar}</td>
         <td className="py-1.5 px-2 text-center border border-slate-300 font-mono">{sub.lunas}</td>
         <td className="py-1.5 px-2 text-center border border-slate-300 font-mono text-[#E30613]">
-          {calcAchPct(sub.lunas, sub.pickup)}
+          {datelAch}
         </td>
+        <td className="py-1.5 px-2 text-center border border-slate-300 font-mono" />
       </tr>
       {rows.map((r) => (
         <tr key={r.id} className="hover:bg-slate-50 text-slate-800">
@@ -722,7 +790,10 @@ function FragmentGroup({ datel, sub, rows }) {
           <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.janji_bayar}</td>
           <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">{r.lunas}</td>
           <td className="py-1.5 px-2 text-center border border-slate-200 font-mono">
-            {calcAchPct(r.lunas, r.pickup)}
+            {displayAch(r, r.lunas, r.pickup)}
+          </td>
+          <td className="py-1.5 px-2 text-center border border-slate-200 font-mono text-slate-600">
+            {r.kode_ar || '-'}
           </td>
         </tr>
       ))}

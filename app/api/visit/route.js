@@ -26,6 +26,7 @@ export async function GET(request) {
     const rows = await sql`
       SELECT id, user_id, tanggal_visit, sesi, datel, nama_telda,
              pickup, dikunjungi, bertemu, janji_bayar, lunas,
+             COALESCE(ach_pct, '') AS ach_pct,
              COALESCE(kode_ar, '') AS kode_ar, created_at
       FROM visit_collection
       WHERE user_id = ${userId}
@@ -65,6 +66,7 @@ export async function POST(request) {
         bertemu: toInt(it?.bertemu),
         janji_bayar: toInt(it?.janji_bayar),
         lunas: toInt(it?.lunas),
+        ach_pct: String(it?.ach_pct || '').trim(),
         kode_ar: String(it?.kode_ar || '').trim(),
       }))
       .filter((it) => it.nama_telda.length > 0);
@@ -82,7 +84,7 @@ export async function POST(request) {
 
     await sql`
       INSERT INTO visit_collection
-        (user_id, tanggal_visit, sesi, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, kode_ar)
+        (user_id, tanggal_visit, sesi, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, ach_pct, kode_ar)
       SELECT
         ${userId}::int,
         ${tanggalVisit}::date,
@@ -94,6 +96,7 @@ export async function POST(request) {
         t.bertemu,
         t.janji_bayar,
         t.lunas,
+        t.ach_pct,
         t.kode_ar
       FROM unnest(
         ${cleanItems.map((x) => x.datel)}::text[],
@@ -103,8 +106,9 @@ export async function POST(request) {
         ${cleanItems.map((x) => x.bertemu)}::int[],
         ${cleanItems.map((x) => x.janji_bayar)}::int[],
         ${cleanItems.map((x) => x.lunas)}::int[],
+        ${cleanItems.map((x) => x.ach_pct)}::text[],
         ${cleanItems.map((x) => x.kode_ar)}::text[]
-      ) AS t(datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, kode_ar)
+      ) AS t(datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, ach_pct, kode_ar)
     `;
 
     return NextResponse.json(
