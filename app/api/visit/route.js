@@ -25,7 +25,8 @@ export async function GET(request) {
 
     const rows = await sql`
       SELECT id, user_id, tanggal_visit, sesi, datel, nama_telda,
-             pickup, dikunjungi, bertemu, janji_bayar, lunas, created_at
+             pickup, dikunjungi, bertemu, janji_bayar, lunas,
+             COALESCE(kode_ar, '') AS kode_ar, created_at
       FROM visit_collection
       WHERE user_id = ${userId}
       ORDER BY tanggal_visit DESC, CASE WHEN sesi = 'Sore' THEN 2 ELSE 1 END DESC, id ASC
@@ -64,6 +65,7 @@ export async function POST(request) {
         bertemu: toInt(it?.bertemu),
         janji_bayar: toInt(it?.janji_bayar),
         lunas: toInt(it?.lunas),
+        kode_ar: String(it?.kode_ar || '').trim(),
       }))
       .filter((it) => it.nama_telda.length > 0);
 
@@ -80,7 +82,7 @@ export async function POST(request) {
 
     await sql`
       INSERT INTO visit_collection
-        (user_id, tanggal_visit, sesi, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas)
+        (user_id, tanggal_visit, sesi, datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, kode_ar)
       SELECT
         ${userId}::int,
         ${tanggalVisit}::date,
@@ -91,7 +93,8 @@ export async function POST(request) {
         t.dikunjungi,
         t.bertemu,
         t.janji_bayar,
-        t.lunas
+        t.lunas,
+        t.kode_ar
       FROM unnest(
         ${cleanItems.map((x) => x.datel)}::text[],
         ${cleanItems.map((x) => x.nama_telda)}::text[],
@@ -99,8 +102,9 @@ export async function POST(request) {
         ${cleanItems.map((x) => x.dikunjungi)}::int[],
         ${cleanItems.map((x) => x.bertemu)}::int[],
         ${cleanItems.map((x) => x.janji_bayar)}::int[],
-        ${cleanItems.map((x) => x.lunas)}::int[]
-      ) AS t(datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas)
+        ${cleanItems.map((x) => x.lunas)}::int[],
+        ${cleanItems.map((x) => x.kode_ar)}::text[]
+      ) AS t(datel, nama_telda, pickup, dikunjungi, bertemu, janji_bayar, lunas, kode_ar)
     `;
 
     return NextResponse.json(
