@@ -377,28 +377,64 @@ export default function MyBrainsSaldoPage() {
   const pagiCash = pickSummaryTotal(pagiRows, 'cash_coll');
   const soreCash = pickSummaryTotal(soreRows, 'cash_coll');
 
-  return (
-    <div className="min-h-screen bg-[#f4f6f9] flex flex-col justify-between text-slate-900">
-      <div>
-        {/* Top Accent Bar Khas Telkom Indonesia */}
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#E30613] via-[#b8000b] to-[#0B192C]" />
+  const handleLogoError = (e) => {
+    const src = e.currentTarget.getAttribute('src') || '';
+    if (src.endsWith('/logo-telkom.png')) {
+      e.currentTarget.setAttribute('src', '/logo-telkom.svg');
+    } else if (src.endsWith('/logo-telkom.svg')) {
+      e.currentTarget.setAttribute('src', '/logo-telkom.webp');
+    } else if (src.endsWith('/logo-telkom.webp')) {
+      e.currentTarget.setAttribute('src', '/logo-telkom.jpg');
+    } else {
+      e.currentTarget.style.display = 'none';
+    }
+  };
 
-        <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
-          <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap justify-between items-center gap-3">
+  return (
+    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#ff1e2d] via-[#a8000a] to-[#0B192C] flex flex-col justify-between text-white selection:bg-white selection:text-[#990009]">
+      {/* Ambient Wallpaper Glow ala macOS */}
+      <div className="pointer-events-none absolute -top-36 -left-36 h-[28rem] w-[28rem] rounded-full bg-[#ff4d58]/35 blur-3xl" />
+      <div className="pointer-events-none absolute top-1/4 -right-32 h-[30rem] w-[30rem] rounded-full bg-[#7a0007]/55 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-40 left-1/4 h-[28rem] w-[28rem] rounded-full bg-[#0B192C]/85 blur-3xl" />
+
+      <div className="relative z-10">
+        {/* macOS Top Menu Bar */}
+        <header className="sticky top-0 z-30 px-3 sm:px-6 pt-3">
+          <div className="max-w-7xl mx-auto rounded-2xl bg-black/30 backdrop-blur-2xl border border-white/20 px-4 py-2.5 flex flex-wrap justify-between items-center gap-3 shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
             <div className="flex items-center gap-3">
-              <TelkomLogo />
-              <div className="hidden sm:block h-6 w-px bg-slate-200" />
-              <div className="hidden sm:block">
-                <div className="text-[10px] font-extrabold uppercase tracking-widest text-[#E30613]">
-                  Enterprise &amp; Business Service
-                </div>
-                <div className="text-xs font-black text-[#0B192C]">Monitoring Saldo Tagihan MyBrains</div>
+              {/* Traffic Lights macOS */}
+              <div className="flex items-center gap-1.5 pr-1">
+                <Link
+                  href="/dashboard"
+                  title="Kembali ke Dashboard"
+                  className="h-3 w-3 rounded-full bg-[#FF5F56] hover:brightness-110 transition shadow-inner inline-block"
+                />
+                <span className="h-3 w-3 rounded-full bg-[#FFBD2E] shadow-inner inline-block" />
+                <span className="h-3 w-3 rounded-full bg-[#27C93F] shadow-inner inline-block" />
               </div>
+
+              <div className="bg-white/95 px-2.5 py-1 rounded-xl shadow-sm border border-white/60 flex items-center">
+                <img
+                  src="/logo-telkom.png"
+                  alt="PT Telkom Indonesia"
+                  onError={handleLogoError}
+                  className="h-6 w-auto object-contain"
+                />
+              </div>
+
+              <div className="hidden md:flex items-center gap-2 text-xs">
+                <span className="font-black tracking-tight text-white">MyBrains</span>
+                <span className="text-white/35">/</span>
+                <span className="text-rose-100/80 font-medium">
+                  Enterprise &amp; Business Service • Collection
+                </span>
+              </div>
+
               <Link
                 href="/dashboard"
-                className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-3 py-1.5 rounded-lg border border-slate-200"
+                className="text-xs bg-white/15 hover:bg-white text-white hover:text-[#990009] border border-white/25 font-extrabold px-3 py-1.5 rounded-xl transition"
               >
-                ← Dashboard
+                &lt;- Dashboard
               </Link>
             </div>
 
@@ -406,42 +442,42 @@ export default function MyBrainsSaldoPage() {
               <button
                 type="button"
                 onClick={() => openPasteModal('Pagi')}
-                className="text-xs bg-[#0B192C] hover:bg-[#162b4a] text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
+                className="text-xs bg-black/35 hover:bg-black/50 text-white border border-white/25 font-extrabold px-3.5 py-2 rounded-xl shadow-sm transition cursor-pointer"
               >
-                📋 Paste Data Pagi
+                Paste Data Pagi
               </button>
 
               <button
                 type="button"
                 onClick={() => openPasteModal('Sore')}
-                className="text-xs bg-[#E30613] hover:bg-[#c20410] text-white font-bold px-3.5 py-2 rounded-lg shadow-sm"
+                className="text-xs bg-white hover:bg-rose-50 text-[#990009] font-black px-3.5 py-2 rounded-xl shadow-md transition cursor-pointer"
               >
-                📋 Paste Data Sore
+                Paste Data Sore
               </button>
 
               {pagiRows.length > 0 && soreRows.length === 0 && (
                 <button
                   type="button"
                   onClick={handleCopyPagiToSore}
-                  className="text-xs bg-white hover:bg-slate-50 text-[#0B192C] border border-slate-300 font-bold px-3 py-2 rounded-lg"
+                  className="text-xs bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold px-3 py-2 rounded-xl transition cursor-pointer"
                 >
-                  ↪ Salin Pagi → Sore
+                  Salin Pagi -&gt; Sore
                 </button>
               )}
             </div>
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 mt-6 mb-12 space-y-5">
+        <main className="max-w-7xl mx-auto px-3 sm:px-6 mt-5 mb-12 space-y-5">
           {statusMsg && (
-            <div className="bg-white border-l-4 border-[#E30613] border border-slate-200 text-slate-900 text-xs font-bold px-4 py-3 rounded-r-xl shadow-sm">
+            <div className="rounded-2xl bg-white/15 backdrop-blur-xl border border-white/30 text-white text-xs font-bold px-4 py-3 shadow-lg">
               {statusMsg}
             </div>
           )}
 
           {/* Tab Jenis Laporan MyBrains */}
-          <div className="rounded-2xl bg-white/12 backdrop-blur-xl border border-white/20 p-3.5 shadow-lg">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+          <div className="rounded-[24px] bg-white/12 backdrop-blur-2xl border border-white/20 p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 px-1">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-100/85">
                 Kategori Laporan MyBrains
               </span>
@@ -471,8 +507,8 @@ export default function MyBrainsSaldoPage() {
           </div>
 
           {/* KPI Executive Bar: Pagi vs Sore */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-white/12 backdrop-blur-xl border border-white/20 p-4 shadow-lg">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="rounded-[24px] bg-white/12 backdrop-blur-2xl border border-white/20 p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)]">
               <div className="text-[11px] font-bold uppercase tracking-wider text-rose-100/90">
                 Posisi Saldo Tagihan ({formatTanggalIndo(selectedTanggal)})
               </div>
@@ -482,16 +518,20 @@ export default function MyBrainsSaldoPage() {
               <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
                 <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
                   <div className="text-[10px] font-bold text-rose-100/75">SESI PAGI</div>
-                  <div className="font-mono font-black text-sm text-white mt-0.5">{formatRupiah(pagiSaldo)}</div>
+                  <div className="font-mono font-black text-sm text-white mt-0.5">
+                    {formatRupiah(pagiSaldo)}
+                  </div>
                 </div>
                 <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
                   <div className="text-[10px] font-bold text-rose-100/75">SESI SORE</div>
-                  <div className="font-mono font-black text-sm text-amber-200 mt-0.5">{formatRupiah(soreSaldo)}</div>
+                  <div className="font-mono font-black text-sm text-amber-200 mt-0.5">
+                    {formatRupiah(soreSaldo)}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white/12 backdrop-blur-xl border border-white/20 p-4 shadow-lg">
+            <div className="rounded-[24px] bg-white/12 backdrop-blur-2xl border border-white/20 p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)]">
               <div className="text-[11px] font-bold uppercase tracking-wider text-rose-100/90">
                 Cash Collection ({formatTanggalIndo(selectedTanggal)})
               </div>
@@ -501,19 +541,23 @@ export default function MyBrainsSaldoPage() {
               <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
                 <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
                   <div className="text-[10px] font-bold text-rose-100/75">SESI PAGI</div>
-                  <div className="font-mono font-black text-sm text-white mt-0.5">{formatRupiah(pagiCash)}</div>
+                  <div className="font-mono font-black text-sm text-white mt-0.5">
+                    {formatRupiah(pagiCash)}
+                  </div>
                 </div>
                 <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
                   <div className="text-[10px] font-bold text-rose-100/75">SESI SORE</div>
-                  <div className="font-mono font-black text-sm text-emerald-300 mt-0.5">{formatRupiah(soreCash)}</div>
+                  <div className="font-mono font-black text-sm text-emerald-300 mt-0.5">
+                    {formatRupiah(soreCash)}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-black/35 backdrop-blur-xl border border-white/20 text-white p-4 shadow-lg flex flex-col justify-between">
+            <div className="rounded-[24px] bg-black/35 backdrop-blur-2xl border border-white/20 text-white p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.5)] flex flex-col justify-between">
               <div>
                 <div className="text-[11px] font-bold uppercase tracking-wider text-rose-100/80">
-                  Delta Pergerakan Pagi → Sore
+                  Delta Pergerakan Pagi -&gt; Sore
                 </div>
                 <div className="text-[11px] font-mono font-bold text-amber-200 mt-0.5">
                   {selectedJudul}
@@ -523,13 +567,17 @@ export default function MyBrainsSaldoPage() {
                 <div className="flex justify-between">
                   <span className="text-rose-100/80">Selisih Saldo:</span>
                   <span className="font-mono font-black text-amber-300">
-                    {soreSaldo - pagiSaldo > 0 ? `+${formatRupiah(soreSaldo - pagiSaldo)}` : formatRupiah(soreSaldo - pagiSaldo)}
+                    {soreSaldo - pagiSaldo > 0
+                      ? `+${formatRupiah(soreSaldo - pagiSaldo)}`
+                      : formatRupiah(soreSaldo - pagiSaldo)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-rose-100/80">Selisih Cash Coll:</span>
                   <span className="font-mono font-black text-emerald-300">
-                    {soreCash - pagiCash > 0 ? `+${formatRupiah(soreCash - pagiCash)}` : formatRupiah(soreCash - pagiCash)}
+                    {soreCash - pagiCash > 0
+                      ? `+${formatRupiah(soreCash - pagiCash)}`
+                      : formatRupiah(soreCash - pagiCash)}
                   </span>
                 </div>
               </div>
@@ -537,13 +585,13 @@ export default function MyBrainsSaldoPage() {
           </div>
 
           {/* Riwayat Tanggal & Sesi */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
-            <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
+          <div className="rounded-[24px] bg-white/12 backdrop-blur-2xl border border-white/20 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)] p-4 sm:p-5">
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-3.5">
               <div>
-                <h2 className="text-xs font-black uppercase tracking-wider text-[#0B192C]">
+                <h2 className="text-xs font-black uppercase tracking-wider text-white">
                   Arsip Snapshot Harian (Pagi &amp; Sore)
                 </h2>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-rose-100/80">
                   Klik slot <b>Pagi</b> atau <b>Sore</b> untuk membuka data pada tanggal tersebut.
                 </p>
               </div>
@@ -551,11 +599,11 @@ export default function MyBrainsSaldoPage() {
                 type="date"
                 value={selectedTanggal}
                 onChange={(e) => setSelectedTanggal(normalizeDateKey(e.target.value))}
-                className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono"
+                className="text-xs bg-black/30 text-white border border-white/25 rounded-xl px-3 py-1.5 font-mono outline-none focus:border-white"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {dateList.map((item) => {
                 const isPagiActive = selectedTanggal === item.tanggal && selectedSesi === 'Pagi';
                 const isSoreActive = selectedTanggal === item.tanggal && selectedSesi === 'Sore';
@@ -563,13 +611,13 @@ export default function MyBrainsSaldoPage() {
                 return (
                   <div
                     key={item.tanggal}
-                    className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 flex flex-col justify-between gap-2"
+                    className="border border-white/15 rounded-2xl p-3 bg-black/25 flex flex-col justify-between gap-2.5"
                   >
                     <div className="flex justify-between items-center">
-                      <span className="text-xs font-extrabold text-[#0B192C]">
+                      <span className="text-xs font-extrabold text-white">
                         {formatTanggalIndo(item.tanggal)}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-400">{item.tanggal}</span>
+                      <span className="text-[10px] font-mono text-rose-100/70">{item.tanggal}</span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-1.5">
@@ -579,14 +627,18 @@ export default function MyBrainsSaldoPage() {
                           setSelectedTanggal(item.tanggal);
                           setSelectedSesi('Pagi');
                         }}
-                        className={`text-left px-2.5 py-1.5 rounded-lg border text-xs transition ${
+                        className={`text-left px-2.5 py-2 rounded-xl border text-xs transition cursor-pointer ${
                           isPagiActive
-                            ? 'bg-[#0B192C] text-white border-[#0B192C] font-extrabold'
-                            : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-200 font-bold'
+                            ? 'bg-white text-[#0B192C] border-white font-black shadow-sm'
+                            : 'bg-white/10 hover:bg-white/20 text-white border-white/15 font-bold'
                         }`}
                       >
                         <div>Pagi</div>
-                        <div className={`text-[10px] ${isPagiActive ? 'text-slate-300' : 'text-slate-400'}`}>
+                        <div
+                          className={`text-[10px] ${
+                            isPagiActive ? 'text-slate-600' : 'text-rose-100/75'
+                          }`}
+                        >
                           {item.pagiCount > 0 ? `${item.pagiCount} baris` : 'Kosong'}
                         </div>
                       </button>
@@ -597,14 +649,18 @@ export default function MyBrainsSaldoPage() {
                           setSelectedTanggal(item.tanggal);
                           setSelectedSesi('Sore');
                         }}
-                        className={`text-left px-2.5 py-1.5 rounded-lg border text-xs transition ${
+                        className={`text-left px-2.5 py-2 rounded-xl border text-xs transition cursor-pointer ${
                           isSoreActive
-                            ? 'bg-[#E30613] text-white border-[#E30613] font-extrabold'
-                            : 'bg-white hover:bg-red-50 text-slate-800 border-slate-200 font-bold'
+                            ? 'bg-white text-[#990009] border-white font-black shadow-sm'
+                            : 'bg-white/10 hover:bg-white/20 text-white border-white/15 font-bold'
                         }`}
                       >
                         <div>Sore</div>
-                        <div className={`text-[10px] ${isSoreActive ? 'text-red-100' : 'text-slate-400'}`}>
+                        <div
+                          className={`text-[10px] ${
+                            isSoreActive ? 'text-rose-900' : 'text-rose-100/75'
+                          }`}
+                        >
                           {item.soreCount > 0 ? `${item.soreCount} baris` : 'Kosong'}
                         </div>
                       </button>
@@ -616,35 +672,37 @@ export default function MyBrainsSaldoPage() {
           </div>
 
           {/* Tabel Laporan MyBrains */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
+          <div className="rounded-[24px] bg-white/12 backdrop-blur-2xl border border-white/20 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.5)] overflow-hidden">
+            <div className="px-5 py-4 border-b border-white/15 bg-black/20 flex flex-wrap justify-between items-center gap-2">
               <div className="flex items-center gap-2.5">
                 <span
-                  className={`px-2.5 py-1 rounded text-[11px] font-black uppercase ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black uppercase ${
                     selectedSesi === 'Sore'
-                      ? 'bg-[#E30613] text-white'
-                      : 'bg-[#0B192C] text-white'
+                      ? 'bg-white text-[#990009]'
+                      : 'bg-black/40 text-white border border-white/20'
                   }`}
                 >
                   {selectedSesi}
                 </span>
                 <div>
-                  <h1 className="text-base font-black text-[#0B192C]">
+                  <h1 className="text-base font-black text-white">
                     {selectedJudul} — {formatTanggalIndo(selectedTanggal)}
                   </h1>
-                  <p className="text-[11px] text-slate-500">Witel Priangan Timur • Regional II Jakarta</p>
+                  <p className="text-[11px] text-rose-100/80">
+                    Witel Priangan Timur • Regional II Jakarta
+                  </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
+                <span className="text-[11px] font-bold bg-black/30 border border-white/15 text-rose-100 px-3 py-1 rounded-full">
                   {activeRows.length} Baris
                 </span>
                 {activeRows.length > 0 && (
                   <button
                     type="button"
                     onClick={handleDeleteSnapshot}
-                    className="text-[11px] font-bold bg-red-50 hover:bg-red-100 text-[#E30613] border border-red-200 px-3 py-1 rounded-lg"
+                    className="text-[11px] font-bold bg-black/35 hover:bg-white text-rose-100 hover:text-[#990009] border border-white/20 px-3 py-1 rounded-xl transition cursor-pointer"
                   >
                     Hapus Sesi Ini
                   </button>
@@ -655,30 +713,34 @@ export default function MyBrainsSaldoPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-xs border-collapse">
                 <thead>
-                  <tr className="bg-[#0B192C] text-white">
-                    <th className="py-2.5 px-3 text-left border border-slate-700">WITEL / ITEM</th>
-                    <th className="py-2.5 px-2.5 text-right border border-slate-700">Billing</th>
-                    <th className="py-2.5 px-2.5 text-right border border-slate-700">Cash Coll</th>
-                    <th className="py-2.5 px-2 text-center border border-slate-700">%C3MR</th>
-                    <th className="py-2.5 px-2 text-center border border-slate-700">% ACH</th>
-                    <th className="py-2.5 px-2.5 text-right border border-slate-700">SALDO</th>
-                    <th className="py-2.5 px-2.5 text-right border border-slate-700">GAP</th>
-                    <th className="py-2.5 px-2 text-center border border-slate-700">GROWTH</th>
-                    <th className="py-2.5 px-2 text-center border border-slate-700">RANK</th>
+                  <tr className="bg-black/35 text-rose-100">
+                    <th className="py-2.5 px-3 text-left border border-white/10">WITEL / ITEM</th>
+                    <th className="py-2.5 px-2.5 text-right border border-white/10">Billing</th>
+                    <th className="py-2.5 px-2.5 text-right border border-white/10">Cash Coll</th>
+                    <th className="py-2.5 px-2 text-center border border-white/10">%C3MR</th>
+                    <th className="py-2.5 px-2 text-center border border-white/10">% ACH</th>
+                    <th className="py-2.5 px-2.5 text-right border border-white/10">SALDO</th>
+                    <th className="py-2.5 px-2.5 text-right border border-white/10">GAP</th>
+                    <th className="py-2.5 px-2 text-center border border-white/10">GROWTH</th>
+                    <th className="py-2.5 px-2 text-center border border-white/10">RANK</th>
                   </tr>
                 </thead>
                 <tbody>
                   {activeRows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="p-10 text-center text-slate-500">
-                        Belum ada data <b>{selectedJudul}</b> pada <b>{formatTanggalIndo(selectedTanggal)} ({selectedSesi})</b>.
+                      <td colSpan={9} className="p-10 text-center text-rose-100/85">
+                        Belum ada data <b>{selectedJudul}</b> pada{' '}
+                        <b>
+                          {formatTanggalIndo(selectedTanggal)} ({selectedSesi})
+                        </b>
+                        .
                         <div className="mt-3 flex justify-center gap-2">
                           <button
                             type="button"
                             onClick={() => openPasteModal(selectedSesi)}
-                            className="bg-[#E30613] hover:bg-[#c20410] text-white text-xs font-bold px-4 py-2 rounded-lg"
+                            className="bg-white hover:bg-rose-50 text-[#990009] text-xs font-black px-4 py-2 rounded-xl shadow-md transition cursor-pointer"
                           >
-                            📋 Paste Tabel Sekarang
+                            Paste Tabel Sekarang
                           </button>
                         </div>
                       </td>
@@ -689,29 +751,36 @@ export default function MyBrainsSaldoPage() {
                       const isPritiHighlight = up === 'PRIANGAN TIMUR' || up === 'TASIKMALAYA';
                       const isGrandTotal = up === 'TREG 2' || up === 'PRITI' || up === 'GRAND TOTAL';
 
-                      let rowClass = 'hover:bg-slate-50 text-slate-800';
-                      if (isGrandTotal) rowClass = 'bg-[#0B192C] text-white font-extrabold';
-                      else if (isPritiHighlight || r.is_summary) rowClass = 'bg-amber-100/90 text-slate-950 font-extrabold';
+                      let rowClass = 'hover:bg-white/10 text-white';
+                      if (isGrandTotal) rowClass = 'bg-black/45 text-amber-200 font-extrabold';
+                      else if (isPritiHighlight || r.is_summary)
+                        rowClass = 'bg-white/20 text-white font-extrabold';
 
                       return (
                         <tr key={r.id} className={rowClass}>
-                          <td className="py-2 px-3 border border-slate-200">{r.item_label}</td>
-                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                          <td className="py-2 px-3 border border-white/10">{r.item_label}</td>
+                          <td className="py-2 px-2.5 text-right border border-white/10 font-mono">
                             {formatRupiah(r.billing)}
                           </td>
-                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                          <td className="py-2 px-2.5 text-right border border-white/10 font-mono">
                             {formatRupiah(r.cash_coll)}
                           </td>
-                          <td className="py-2 px-2 text-center border border-slate-200 font-mono">{r.pct_c3mr}</td>
-                          <td className="py-2 px-2 text-center border border-slate-200 font-mono">{r.pct_ach}</td>
-                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                          <td className="py-2 px-2 text-center border border-white/10 font-mono">
+                            {r.pct_c3mr}
+                          </td>
+                          <td className="py-2 px-2 text-center border border-white/10 font-mono">
+                            {r.pct_ach}
+                          </td>
+                          <td className="py-2 px-2.5 text-right border border-white/10 font-mono">
                             {formatRupiah(r.saldo)}
                           </td>
-                          <td className="py-2 px-2.5 text-right border border-slate-200 font-mono">
+                          <td className="py-2 px-2.5 text-right border border-white/10 font-mono">
                             {formatRupiah(r.gap)}
                           </td>
-                          <td className="py-2 px-2 text-center border border-slate-200 font-mono">{r.growth}</td>
-                          <td className="py-2 px-2 text-center border border-slate-200 font-mono font-bold">
+                          <td className="py-2 px-2 text-center border border-white/10 font-mono">
+                            {r.growth}
+                          </td>
+                          <td className="py-2 px-2 text-center border border-white/10 font-mono font-bold">
                             {r.rank_label}
                           </td>
                         </tr>
@@ -725,58 +794,73 @@ export default function MyBrainsSaldoPage() {
         </main>
       </div>
 
-      {/* Modal Smart Copy-Paste Tabel */}
+      {/* Modal Smart Copy-Paste Tabel Glassmorphism */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
-            <div className="bg-[#0B192C] text-white px-5 py-3.5 flex justify-between items-center border-b-4 border-[#E30613]">
-              <div>
-                <h2 className="text-sm font-black">
-                  Copy-Paste Tabel MyBrains — {formatTanggalIndo(tanggalInput)} ({sesiInput})
-                </h2>
-                <p className="text-[11px] text-slate-300">
-                  Blok baris tabel di Excel / Google Sheets / MyBrains lalu tekan Ctrl+C dan Ctrl+V di bawah
-                </p>
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-gradient-to-br from-[#5c0409] via-[#2b0912] to-[#0B192C] text-white rounded-[26px] shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden border border-white/25">
+            <div className="bg-black/35 px-5 py-3.5 flex justify-between items-center border-b border-white/15">
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowModal(false)}
+                    className="h-3 w-3 rounded-full bg-[#FF5F56] cursor-pointer"
+                  />
+                  <span className="h-3 w-3 rounded-full bg-[#FFBD2E]" />
+                  <span className="h-3 w-3 rounded-full bg-[#27C93F]" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-black text-white">
+                    Copy-Paste Tabel MyBrains — {formatTanggalIndo(tanggalInput)} ({sesiInput})
+                  </h2>
+                  <p className="text-[11px] text-rose-100/80">
+                    Blok baris tabel di Excel / Google Sheets / MyBrains lalu tekan Ctrl+C dan Ctrl+V di bawah
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="text-white/80 hover:text-white text-sm font-bold px-2"
+                className="text-xs font-bold bg-white/15 hover:bg-white text-white hover:text-[#990009] px-3 py-1 rounded-lg transition cursor-pointer"
               >
-                ✖
+                Tutup
               </button>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Tanggal Laporan</label>
+                  <label className="block font-bold text-rose-100 mb-1">Tanggal Laporan</label>
                   <input
                     type="date"
                     value={tanggalInput}
                     onChange={(e) => setTanggalInput(normalizeDateKey(e.target.value))}
-                    className="w-full border border-slate-300 rounded-lg p-2 font-mono"
+                    className="w-full bg-black/30 border border-white/20 rounded-xl p-2 font-mono text-white outline-none focus:border-white"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Sesi</label>
+                  <label className="block font-bold text-rose-100 mb-1">Sesi</label>
                   <select
                     value={sesiInput}
                     onChange={(e) => setSesiInput(e.target.value === 'Sore' ? 'Sore' : 'Pagi')}
-                    className="w-full border border-slate-300 rounded-lg p-2 bg-white font-bold"
+                    className="w-full bg-black/30 border border-white/20 rounded-xl p-2 font-bold text-white outline-none focus:border-white"
                   >
-                    <option value="Pagi">Pagi</option>
-                    <option value="Sore">Sore</option>
+                    <option value="Pagi" className="bg-[#0B192C] text-white">
+                      Pagi
+                    </option>
+                    <option value="Sore" className="bg-[#0B192C] text-white">
+                      Sore
+                    </option>
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Jenis Laporan</label>
+                  <label className="block font-bold text-rose-100 mb-1">Jenis Laporan</label>
                   <input
                     list="mybrains-presets"
                     type="text"
                     value={judulInput}
                     onChange={(e) => setJudulInput(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg p-2 font-bold"
+                    className="w-full bg-black/30 border border-white/20 rounded-xl p-2 font-bold text-white outline-none focus:border-white"
                   />
                   <datalist id="mybrains-presets">
                     {REPORT_PRESETS.map((p) => (
@@ -788,8 +872,8 @@ export default function MyBrainsSaldoPage() {
 
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="font-bold text-slate-700">Tempel Data Tabel (Ctrl+V):</label>
-                  <span className="text-[11px] font-bold text-[#E30613]">
+                  <label className="font-bold text-rose-100">Tempel Data Tabel (Ctrl+V):</label>
+                  <span className="text-[11px] font-bold text-amber-200">
                     {draftItems.length} baris siap disimpan
                   </span>
                 </div>
@@ -797,16 +881,18 @@ export default function MyBrainsSaldoPage() {
                   rows={5}
                   value={pasteText}
                   onChange={(e) => handlePasteChange(e.target.value)}
-                  placeholder={"Contoh tempel langsung dari Excel/Sheets:\nBanjar\t1,365,086,388\t416,973,134\t30.55%\t31.17%\t948,113,254\t920,811,526\t4.13%\t1"}
-                  className="w-full border border-slate-300 rounded-xl p-3 font-mono text-[11px] bg-slate-50 focus:bg-white focus:border-[#E30613] outline-none"
+                  placeholder={
+                    'Contoh tempel langsung dari Excel/Sheets:\nBanjar\t1,365,086,388\t416,973,134\t30.55%\t31.17%\t948,113,254\t920,811,526\t4.13%\t1'
+                  }
+                  className="w-full border border-white/20 rounded-xl p-3 font-mono text-[11px] bg-black/30 text-white placeholder:text-white/40 focus:border-white outline-none"
                 />
               </div>
 
               {draftItems.length > 0 && (
-                <div className="border border-slate-200 rounded-xl overflow-x-auto">
+                <div className="border border-white/20 rounded-xl overflow-x-auto bg-black/25">
                   <table className="w-full text-[11px] border-collapse">
                     <thead>
-                      <tr className="bg-slate-800 text-white">
+                      <tr className="bg-black/45 text-rose-100">
                         <th className="p-2 text-left">WITEL / ITEM</th>
                         <th className="p-2 text-right">Billing</th>
                         <th className="p-2 text-right">Cash Coll</th>
@@ -820,13 +906,13 @@ export default function MyBrainsSaldoPage() {
                     </thead>
                     <tbody>
                       {draftItems.map((row, idx) => (
-                        <tr key={idx} className="border-t border-slate-200">
+                        <tr key={idx} className="border-t border-white/10">
                           <td className="p-1.5">
                             <input
                               type="text"
                               value={row.item_label}
                               onChange={(e) => updateDraftCell(idx, 'item_label', e.target.value)}
-                              className="w-36 border border-slate-200 rounded px-1.5 py-1 font-bold"
+                              className="w-36 bg-black/30 border border-white/15 rounded px-1.5 py-1 font-bold text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -834,7 +920,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.billing}
                               onChange={(e) => updateDraftCell(idx, 'billing', e.target.value)}
-                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                              className="w-28 bg-black/30 border border-white/15 rounded px-1.5 py-1 text-right font-mono text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -842,7 +928,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.cash_coll}
                               onChange={(e) => updateDraftCell(idx, 'cash_coll', e.target.value)}
-                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                              className="w-28 bg-black/30 border border-white/15 rounded px-1.5 py-1 text-right font-mono text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -850,7 +936,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.pct_c3mr}
                               onChange={(e) => updateDraftCell(idx, 'pct_c3mr', e.target.value)}
-                              className="w-16 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                              className="w-16 bg-black/30 border border-white/15 rounded px-1 py-1 text-center font-mono text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -858,7 +944,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.pct_ach}
                               onChange={(e) => updateDraftCell(idx, 'pct_ach', e.target.value)}
-                              className="w-16 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                              className="w-16 bg-black/30 border border-white/15 rounded px-1 py-1 text-center font-mono text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -866,7 +952,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.saldo}
                               onChange={(e) => updateDraftCell(idx, 'saldo', e.target.value)}
-                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                              className="w-28 bg-black/30 border border-white/15 rounded px-1.5 py-1 text-right font-mono text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -874,7 +960,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.gap}
                               onChange={(e) => updateDraftCell(idx, 'gap', e.target.value)}
-                              className="w-28 border border-slate-200 rounded px-1.5 py-1 text-right font-mono"
+                              className="w-28 bg-black/30 border border-white/15 rounded px-1.5 py-1 text-right font-mono text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -882,7 +968,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.growth}
                               onChange={(e) => updateDraftCell(idx, 'growth', e.target.value)}
-                              className="w-16 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                              className="w-16 bg-black/30 border border-white/15 rounded px-1 py-1 text-center font-mono text-white"
                             />
                           </td>
                           <td className="p-1.5">
@@ -890,7 +976,7 @@ export default function MyBrainsSaldoPage() {
                               type="text"
                               value={row.rank_label}
                               onChange={(e) => updateDraftCell(idx, 'rank_label', e.target.value)}
-                              className="w-12 border border-slate-200 rounded px-1 py-1 text-center font-mono"
+                              className="w-14 bg-black/30 border border-white/15 rounded px-1 py-1 text-center font-mono text-white"
                             />
                           </td>
                         </tr>
@@ -901,11 +987,11 @@ export default function MyBrainsSaldoPage() {
               )}
             </div>
 
-            <div className="bg-slate-50 px-5 py-3.5 border-t border-slate-200 flex justify-end gap-2">
+            <div className="bg-black/35 px-5 py-3.5 border-t border-white/15 flex justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 rounded-lg"
+                className="text-xs bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold px-4 py-2 rounded-xl transition cursor-pointer"
               >
                 Batal
               </button>
@@ -913,17 +999,14 @@ export default function MyBrainsSaldoPage() {
                 type="button"
                 disabled={saving || draftItems.length === 0}
                 onClick={handleSave}
-                className="px-5 py-2 text-xs font-bold text-white bg-[#E30613] hover:bg-[#c20410] rounded-lg disabled:opacity-50"
+                className="text-xs bg-white hover:bg-rose-50 text-[#990009] font-black px-5 py-2 rounded-xl disabled:opacity-40 shadow-md transition cursor-pointer"
               >
-                {saving ? 'Menyimpan...' : `Simpan ${draftItems.length} Baris`}
+                {saving ? 'Menyimpan...' : `Simpan (${draftItems.length} Baris)`}
               </button>
             </div>
           </div>
         </div>
       )}
-
-      <TelkomFooter />
     </div>
   );
 }
-
