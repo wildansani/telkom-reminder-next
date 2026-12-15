@@ -5,22 +5,6 @@ import Link from 'next/link';
 
 const MODULES = [
   {
-    href: '/dashboard/reminder',
-    code: '01 • PENAWARAN',
-    title: 'Reminder Penawaran',
-    desc: 'Kelola aging proyek, filter broadcast per PIC, pantau status prospek, dan kirim reminder Telegram.',
-    dockLabel: 'Penawaran',
-    badgeKey: 'urgentOffers',
-  },
-  {
-    href: '/dashboard/collection',
-    code: '02 • COLLECTION',
-    title: 'Collection & Bukpot',
-    desc: 'Kelola piutang bulan berjalan, tunggakan, dan Bukpot PPh. Pantau Recovery Rate.',
-    dockLabel: 'Collection',
-    badgeKey: 'paidBills',
-  },
-  {
     href: '/dashboard/indibiz',
     code: '03 • INDIBIZ',
     title: 'Indibiz Reminder',
