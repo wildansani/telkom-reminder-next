@@ -1,7 +1,6 @@
 ﻿'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { TelkomLogo, TelkomFooter } from '../../components/TelkomBrand';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,6 +11,17 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
+  const [logoSrc, setLogoSrc] = useState('/logo-telkom.png');
+
+  const handleLogoError = () => {
+    if (logoSrc === '/logo-telkom.png') {
+      setLogoSrc('/logo-telkom.svg');
+    } else if (logoSrc === '/logo-telkom.svg') {
+      setLogoSrc('/logo-telkom.webp');
+    } else if (logoSrc === '/logo-telkom.webp') {
+      setLogoSrc('/logo-telkom.jpg');
+    }
+  };
 
   const handleCredentialsSubmit = async (e) => {
     e.preventDefault();
@@ -82,40 +92,73 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f6f9] flex flex-col justify-between text-slate-900">
-      <div className="h-2 w-full bg-gradient-to-r from-[#ff1e2d] via-[#E30613] to-[#7a0008]" />
+    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#ff1e2d] via-[#b8000b] to-[#0B192C] flex flex-col justify-between text-white selection:bg-white selection:text-[#990009]">
+      {/* Dekorasi Ambient Glow & Grid Halus */}
+      <div className="pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-[#ff4d58]/30 blur-3xl" />
+      <div className="pointer-events-none absolute top-1/3 -right-28 h-[28rem] w-[28rem] rounded-full bg-[#7a0007]/50 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-36 left-1/4 h-96 w-96 rounded-full bg-[#0B192C]/80 blur-3xl" />
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.07]"
+        style={{
+          backgroundImage:
+            'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
+          backgroundSize: '36px 36px',
+        }}
+      />
 
-      <main className="flex-1 flex items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
-          <div className="bg-gradient-to-r from-[#E30613] via-[#a6000a] to-[#0B192C] px-6 py-5 text-white">
-            <div className="inline-block bg-white px-2.5 py-1 rounded-lg shadow-sm mb-3">
-              <TelkomLogo />
-            </div>
-            <div className="text-[10px] font-extrabold uppercase tracking-widest text-rose-100">
-              Enterprise &amp; Business Service • Priangan Timur
-            </div>
-            <h1 className="text-lg font-black tracking-tight mt-0.5">
-              {step === 'credentials' ? 'Masuk ke Portal Operasional' : 'Verifikasi PIN Telegram'}
-            </h1>
-          </div>
+      {/* Konten Utama */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md rounded-3xl bg-white/12 backdrop-blur-2xl border border-white/25 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.55)] overflow-hidden">
+          {/* Strip Aksen Atas */}
+          <div className="h-1.5 w-full bg-gradient-to-r from-white/80 via-rose-200 to-white/40" />
 
-          <div className="p-6 space-y-4">
+          <div className="p-7 sm:p-8 space-y-6">
+            {/* Header Logo & Identitas Portal */}
+            <div className="flex flex-col items-center text-center space-y-3">
+              <div className="bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-lg border border-white/60">
+                <img
+                  src={logoSrc}
+                  alt="PT Telkom Indonesia"
+                  onError={handleLogoError}
+                  className="h-10 w-auto object-contain"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="inline-block px-3 py-0.5 rounded-full bg-black/25 border border-white/15 text-[10px] font-extrabold uppercase tracking-[0.2em] text-rose-100">
+                  Enterprise &amp; Business Service
+                </div>
+                <h1 className="text-xl font-black tracking-tight text-white">
+                  {step === 'credentials' ? 'Portal Operasional Priangan Timur' : 'Verifikasi PIN Telegram'}
+                </h1>
+                <p className="text-xs text-rose-100/80">
+                  {step === 'credentials'
+                    ? 'Masuk menggunakan akun Account Manager terdaftar'
+                    : 'Masukkan 6 digit kode otentikasi yang dikirim ke Telegram'}
+                </p>
+              </div>
+            </div>
+
+            {/* Notifikasi Error / Info */}
             {errorMsg && (
-              <div className="bg-red-50 border-l-4 border-[#E30613] text-[#990009] text-xs font-bold px-3.5 py-2.5 rounded-r-lg">
+              <div className="rounded-2xl bg-red-950/65 backdrop-blur-md border border-rose-300/40 text-rose-100 text-xs font-semibold px-4 py-3">
                 {errorMsg}
               </div>
             )}
 
             {infoMsg && (
-              <div className="bg-slate-900 border-l-4 border-[#E30613] text-white text-xs font-semibold px-3.5 py-2.5 rounded-r-lg">
+              <div className="rounded-2xl bg-black/35 backdrop-blur-md border border-white/25 text-white text-xs font-semibold px-4 py-3">
                 {infoMsg}
               </div>
             )}
 
+            {/* Form Tahap 1 atau Tahap 2 */}
             {step === 'credentials' ? (
               <form onSubmit={handleCredentialsSubmit} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1.5">Username</label>
+                  <label className="block font-bold uppercase tracking-wider text-[11px] text-rose-100 mb-1.5">
+                    Username
+                  </label>
                   <input
                     type="text"
                     required
@@ -123,12 +166,14 @@ export default function LoginPage() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="Masukkan username"
-                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:border-[#E30613] outline-none"
+                    className="w-full rounded-2xl bg-white/15 border border-white/25 px-4 py-3 text-sm text-white placeholder:text-white/50 focus:bg-white/20 focus:border-white outline-none transition"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1.5">Password</label>
+                  <label className="block font-bold uppercase tracking-wider text-[11px] text-rose-100 mb-1.5">
+                    Password
+                  </label>
                   <input
                     type="password"
                     required
@@ -136,14 +181,14 @@ export default function LoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan password"
-                    className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:border-[#E30613] outline-none"
+                    className="w-full rounded-2xl bg-white/15 border border-white/25 px-4 py-3 text-sm text-white placeholder:text-white/50 focus:bg-white/20 focus:border-white outline-none transition"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full bg-gradient-to-r from-[#E30613] to-[#990009] hover:from-[#c70410] hover:to-[#7a0007] text-white font-extrabold py-3 rounded-xl text-xs uppercase tracking-wider shadow-md disabled:opacity-50 transition"
+                  className="w-full mt-2 rounded-2xl bg-white hover:bg-rose-50 text-[#990009] font-black py-3.5 text-xs uppercase tracking-widest shadow-lg shadow-black/25 disabled:opacity-50 transition cursor-pointer"
                 >
                   {loading ? 'Memverifikasi & Mengirim PIN...' : 'Lanjut ke Verifikasi PIN'}
                 </button>
@@ -152,8 +197,12 @@ export default function LoginPage() {
               <form onSubmit={handlePinSubmit} className="space-y-4 text-xs">
                 <div>
                   <div className="flex justify-between items-center mb-1.5">
-                    <label className="font-bold text-slate-700">Kode PIN 6 Digit (Telegram)</label>
-                    <span className="text-[11px] font-mono text-slate-500">User: {username}</span>
+                    <label className="font-bold uppercase tracking-wider text-[11px] text-rose-100">
+                      Kode PIN 6 Digit
+                    </label>
+                    <span className="text-[11px] font-mono text-rose-200/90">
+                      {username}
+                    </span>
                   </div>
                   <input
                     type="text"
@@ -164,17 +213,17 @@ export default function LoginPage() {
                     value={pin}
                     onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="000000"
-                    className="w-full border-2 border-slate-300 rounded-xl px-4 py-3 text-center font-mono text-2xl font-black tracking-[0.45em] text-[#0B192C] focus:border-[#E30613] outline-none"
+                    className="w-full rounded-2xl bg-white/15 border-2 border-white/35 px-4 py-3.5 text-center font-mono text-2xl font-black tracking-[0.45em] text-white placeholder:text-white/35 focus:bg-white/20 focus:border-white outline-none transition"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1.5">
-                    PIN berlaku selama 5 menit dan hanya dapat digunakan satu kali.
+                  <p className="text-[11px] text-rose-100/75 mt-2 text-center">
+                    Kode berlaku selama 5 menit dan hanya dapat digunakan satu kali.
                   </p>
                 </div>
 
                 <button
                   type="submit"
                   disabled={loading || pin.length !== 6}
-                  className="w-full bg-gradient-to-r from-[#E30613] to-[#990009] hover:from-[#c70410] hover:to-[#7a0007] text-white font-extrabold py-3 rounded-xl text-xs uppercase tracking-wider shadow-md disabled:opacity-50 transition"
+                  className="w-full rounded-2xl bg-white hover:bg-rose-50 text-[#990009] font-black py-3.5 text-xs uppercase tracking-widest shadow-lg shadow-black/25 disabled:opacity-50 transition cursor-pointer"
                 >
                   {loading ? 'Memeriksa PIN...' : 'Verifikasi & Masuk Dashboard'}
                 </button>
@@ -188,7 +237,7 @@ export default function LoginPage() {
                       setErrorMsg('');
                       setInfoMsg('');
                     }}
-                    className="text-[11px] font-bold text-slate-600 hover:text-slate-900"
+                    className="text-[11px] font-bold text-rose-100/85 hover:text-white transition"
                   >
                     Ganti Akun
                   </button>
@@ -197,9 +246,9 @@ export default function LoginPage() {
                     type="button"
                     disabled={loading}
                     onClick={handleCredentialsSubmit}
-                    className="text-[11px] font-bold text-[#E30613] hover:underline disabled:opacity-50"
+                    className="text-[11px] font-bold text-white underline underline-offset-4 hover:text-rose-100 disabled:opacity-50 transition"
                   >
-                    Kirim Ulang PIN ke Telegram
+                    Kirim Ulang PIN
                   </button>
                 </div>
               </form>
@@ -208,7 +257,15 @@ export default function LoginPage() {
         </div>
       </main>
 
-      <TelkomFooter />
+      {/* Footer Transparan */}
+      <footer className="relative z-10 py-4 px-4 text-center text-[11px] text-rose-100/80">
+        <div className="font-bold text-white/95">
+          PT Telkom Indonesia (Persero) Tbk — Enterprise &amp; Business Service Portal
+        </div>
+        <div className="text-[10px] tracking-widest uppercase text-rose-200/75 mt-0.5">
+          AKHLAK • Amanah • Kompeten • Harmonis • Loyal • Adaptif • Kolaboratif
+        </div>
+      </footer>
     </div>
   );
 }
