@@ -1,382 +1,521 @@
 ﻿'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { readWorkbookFromFile, loadXlsx } from '../../../lib/xlsxLoader';
+import { parseCaringWorkbook } from '../../../lib/caringParser';
+import { uploadItemsInChunks } from '../../../lib/chunkedSync';
+import { useToast, ProgressBar } from '../../../components/ui';
 
-export default function CaringReportPage() {
+const PAGE_SIZE = 50;
+const BAR_COLORS = [
+  'bg-sky-400',
+  'bg-emerald-400',
+  'bg-amber-300',
+  'bg-fuchsia-400',
+  'bg-rose-300',
+  'bg-slate-300',
+];
+const FILTERS = [
+  ['ALL', 'Semua data'],
+  ['HARI_INI', 'Hari ini'],
+  ['MINGGU_INI', 'Minggu ini'],
+  ['BULAN_INI', 'Bulan ini'],
+];
+
+// Semua perhitungan tanggal memakai WIB (UTC+7), konsisten di server maupun browser.
+function wibToday() {
+  const wib = new Date(Date.now() + 7 * 3600 * 1000);
+  const today = wib.toISOString().slice(0, 10);
+  const dow = wib.getUTCDay() || 7; // Senin = 1
+  const monday = new Date(wib);
+  monday.setUTCDate(wib.getUTCDate() - (dow - 1));
+  return {
+    today,
+    weekStart: monday.toISOString().slice(0, 10),
+    monthStart: today.slice(0, 8) + '01',
+  };
+}
+
+const formatTanggal = (iso) =>
+  iso
+    ? new Date(iso + 'T00:00:00Z').toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC',
+      })
+    : '-';
+
+export default function CaringLogPage() {
   const [user, setUser] = useState(null);
-  const [reports, setReports] = useState([]);
-  const [pasteText, setPasteText] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [showModal, setShowModal] = useState(false);
-
-  // State untuk Filter Tanggal & Laporan yang dipilih
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [selectedReport, setSelectedReport] = useState(null);
-
+  const [logs, setLogs] = useState([]);
+  const [loadingList, setLoadingList] = useState(true);
+  const [filterMode, setFilterMode] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [progress, setProgress] = useState(null); // { done, total }
+  const fileRef = useRef(null);
   const router = useRouter();
+  const { show, toastNode } = useToast();
 
-  useEffect(() => {
-    const savedUser = localStorage.getItem('user');
-    if (!savedUser) {
-      router.push('/login');
-    } else {
-      const parsedUser = JSON.parse(savedUser);
-      setUser(parsedUser);
-      fetchReports(parsedUser.id);
-    }
-  }, []);
-
-  const fetchReports = async (userId) => {
+  const fetchLogs = async (userId) => {
+    setLoadingList(true);
     try {
       const res = await fetch(`/api/caring?userId=${userId}`);
-      const result = await res.json();
-      if (res.ok) {
-        setReports(result.data || []);
-        if (result.data && result.data.length > 0) setSelectedReport(result.data[0]);
-      }
-    } catch (err) {
-      console.error(err);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.message);
+      setLogs(json.data || []);
+    } catch (e) {
+      show('Gagal memuat data caring: ' + e.message, 'error');
+    } finally {
+      setLoadingList(false);
     }
   };
 
-  const handleParseAndSave = async () => {
-    if (!pasteText.trim()) return alert('Teks laporan masih kosong!');
-    setIsLoading(true);
+  useEffect(() => {
+    const saved = localStorage.getItem('user');
+    if (!saved) return router.push('/login');
+    const u = JSON.parse(saved);
+    setUser(u);
+    fetchLogs(u.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  useEffect(() => setPage(1), [filterMode, search]);
+
+  const handleLogoError = (e) => {
+    const src = e.currentTarget.getAttribute('src') || '';
+    if (src.endsWith('/logo-telkom.png')) {
+      e.currentTarget.setAttribute('src', '/logo-telkom.svg');
+    } else if (src.endsWith('/logo-telkom.svg')) {
+      e.currentTarget.setAttribute('src', '/logo-telkom.webp');
+    } else if (src.endsWith('/logo-telkom.webp')) {
+      e.currentTarget.setAttribute('src', '/logo-telkom.jpg');
+    } else {
+      e.currentTarget.style.display = 'none';
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     try {
-      const extractNum = (label) => {
-        // Hapus karakter khusus dari label
-        const safeLabel = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        // RegEx mencari label, boleh ada spasi/karakter apapun sebelum titik dua, lalu ambil angkanya
-        const regex = new RegExp(`${safeLabel}[\\s\\S]*?:\\s*(\\d+)`, 'i');
-        const match = pasteText.match(regex);
-        return match ? parseInt(match[1], 10) : 0;
-      };
+      show('Membaca file...', 'info', 0);
+      const { XLSX, wb } = await readWorkbookFromFile(file);
+      const { items, skipped, total } = parseCaringWorkbook(XLSX, wb);
 
-      const namaMatch = pasteText.match(/Nama\s*:\s*([^\n\r]+)/i);
-      const nama_pic = namaMatch ? namaMatch[1].trim() : user.nama_lengkap;
-
-      const tglMatch = pasteText.match(/Tgl report\s*:\s*([^\n\r]+)/i);
-      let tgl_report = new Date().toISOString().split('T')[0];
-      if (tglMatch) {
-        const parts = tglMatch[1].trim().split(/[\/\-]/);
-        if (parts.length === 3) {
-          if (parts[0].length === 2) tgl_report = `${parts[2]}-${parts[1].padStart(2,'0')}-${parts[0].padStart(2,'0')}`;
-          else tgl_report = `${parts[0]}-${parts[1].padStart(2,'0')}-${parts[2].padStart(2,'0')}`;
-        }
+      if (items.length === 0) {
+        show(
+          `Tidak ada baris valid dari ${total} baris.\nPastikan ada kolom SND dan Tanggal (contoh header: Tgl Caring, SND, Nama, Status, Frekuensi, VOC).`,
+          'error',
+          9000
+        );
+        return;
       }
 
-      const parsedData = {
-        nama_pic,
-        tgl_report,
-        total_konfirmasi: extractNum('Total Konfirmasi'),
-        hasil_caring_ulang: extractNum('Hasil Caring ulang'),
-        not_contacted: extractNum('Not Contacted'),
-        contacted: extractNum('Contacted'),
-        reject: extractNum('Terhubung namun di reject'),
-        tagihan_melonjak: extractNum('Tagihan melonjak'),
-        kendala_keuangan: extractNum('Kendala keuangan'),
-        sudah_minta_cabut: extractNum('Sudah minta cabut'),
-        tidak_merasa_pasang: extractNum('Tidak merasa pasang'),
-        janji_bayar: extractNum('Janji Bayar'),
-        tidak_ada_cp: extractNum('Tidak ada CP'),
-        sudah_bayar: extractNum('Sudah bayar'),
-        caring_by_wa: extractNum('Car+ing by WA'),
-      };
-
-      const res = await fetch('/api/caring', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, data: parsedData }),
+      setProgress({ done: 0, total: items.length });
+      const result = await uploadItemsInChunks({
+        userId: user.id,
+        items,
+        endpoint: '/api/caring',
+        chunkSize: 300,
+        onProgress: (done, tot) => setProgress({ done, total: tot }),
       });
-
-      if (res.ok) {
-        alert('✅ Laporan berhasil disimpan!');
-        setPasteText('');
-        setShowModal(false);
-        fetchReports(user.id);
-      } else {
-        alert('❌ Gagal menyimpan laporan.');
-      }
+      const dup = result.skipped ? `, ${result.skipped} sudah ada (dilewati)` : '';
+      const bad = skipped ? `, ${skipped} baris tidak valid` : '';
+      show(`Import selesai: ${result.synced} data baru${dup}${bad}.`, 'success', 8000);
+      fetchLogs(user.id);
     } catch (err) {
-      alert('❌ Error parsing: ' + err.message);
+      show('Import gagal: ' + err.message, 'error', 10000);
+    } finally {
+      setProgress(null);
+      if (fileRef.current) fileRef.current.value = '';
     }
-    setIsLoading(false);
   };
 
-  const handleDelete = async (id, e) => {
-    e.stopPropagation(); // Mencegah trigger klik baris
-    if (!confirm('Hapus laporan ini?')) return;
-    await fetch(`/api/caring?id=${id}`, { method: 'DELETE' });
-    fetchReports(user.id);
+  const handleClearAll = async () => {
+    if (!confirm('Hapus SEMUA data log caring? Tindakan ini tidak bisa dibatalkan.')) return;
+    try {
+      const res = await fetch(`/api/caring?clearAllUserId=${user.id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error((await res.json()).message);
+      show('Semua log caring dihapus.', 'success');
+      fetchLogs(user.id);
+    } catch (e) {
+      show('Gagal menghapus: ' + e.message, 'error');
+    }
+  };
+
+  const { today, weekStart, monthStart } = wibToday();
+
+  const filteredLogs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return logs.filter((l) => {
+      const d = l.tgl_caring || '';
+      if (filterMode === 'HARI_INI' && d !== today) return false;
+      if (filterMode === 'MINGGU_INI' && d < weekStart) return false;
+      if (filterMode === 'BULAN_INI' && d < monthStart) return false;
+      if (!q) return true;
+      return [l.snd, l.nama_ncli, l.status_caring, l.voc].some((v) =>
+        String(v || '').toLowerCase().includes(q)
+      );
+    });
+  }, [logs, filterMode, search, today, weekStart, monthStart]);
+
+  const statusChart = useMemo(() => {
+    const m = {};
+    filteredLogs.forEach((l) => {
+      const s = l.status_caring || 'TANPA STATUS';
+      m[s] = (m[s] || 0) + 1;
+    });
+    return Object.entries(m)
+      .map(([label, count]) => ({ label, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6);
+  }, [filteredLogs]);
+
+  const monthChart = useMemo(() => {
+    const m = {};
+    logs.forEach((l) => {
+      if (l.tgl_caring) m[l.tgl_caring.slice(0, 7)] = (m[l.tgl_caring.slice(0, 7)] || 0) + 1;
+    });
+    return Object.entries(m)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, count]) => ({
+        count,
+        label: new Date(key + '-01T00:00:00Z').toLocaleDateString('id-ID', {
+          month: 'short',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }),
+      }));
+  }, [logs]);
+
+  const exportExcel = async () => {
+    let XLSX;
+    try {
+      XLSX = await loadXlsx();
+    } catch (e) {
+      return show(e.message, 'error');
+    }
+    const rows = filteredLogs.map((l, i) => ({
+      No: i + 1,
+      Tanggal: l.tgl_caring,
+      SND: l.snd,
+      'Nama Pelanggan': l.nama_ncli,
+      Status: l.status_caring,
+      Frekuensi: l.frekuensi,
+      VOC: l.voc,
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Log Caring');
+    XLSX.writeFile(wb, `Log_Caring_${filterMode}_${today}.xlsx`);
   };
 
   if (!user) return null;
 
-  // --- LOGIKA FILTER BERDASARKAN RENTANG TANGGAL ---
-  const filteredReports = reports.filter(r => {
-    let match = true;
-    if (startDate) match = match && (r.tgl_report >= startDate);
-    if (endDate) match = match && (r.tgl_report <= endDate);
-    return match;
-  });
-
-  // --- DATA UNTUK CHART GABUNGAN (DONUT & BAR) ---
-  const aggregate = filteredReports.reduce((acc, curr) => {
-    acc.total += curr.total_konfirmasi;
-    acc.not_contacted += curr.not_contacted;
-    acc.contacted += curr.contacted;
-    acc.reject += curr.reject;
-    acc.janji_bayar += curr.janji_bayar;
-    acc.sudah_bayar += curr.sudah_bayar;
-    acc.caring_by_wa += curr.caring_by_wa;
-    return acc;
-  }, { total: 0, not_contacted: 0, contacted: 0, reject: 0, janji_bayar: 0, sudah_bayar: 0, caring_by_wa: 0 });
-
-  // Data Bar Chart (Tren Harian)
-  const barChartData = [...filteredReports].reverse(); 
-  const maxBar = Math.max(1, ...barChartData.map(d => Math.max(d.total_konfirmasi, d.hasil_caring_ulang)));
-
-  // Gauge Chart Component
-  const Gauge = ({ value, max, label, color }) => {
-    const percentage = Math.min((value / (max || 1)) * 100, 100);
-    const radius = 40;
-    const circumference = Math.PI * radius;
-    const strokeDashoffset = circumference - (percentage / 100) * circumference;
-
-    return (
-      <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col items-center justify-between border border-gray-100 hover:shadow-md transition">
-        <div className="relative w-28 h-14 overflow-hidden">
-          <svg viewBox="0 0 100 50" className="w-full h-full">
-            <path d="M 10,50 A 40,40 0 0,1 90,50" fill="none" stroke="#e5e7eb" strokeWidth="12" strokeLinecap="round" />
-            <path d="M 10,50 A 40,40 0 0,1 90,50" fill="none" stroke={color} strokeWidth="12" strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={strokeDashoffset} className="transition-all duration-1000 ease-out" />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-end pb-1">
-            <span className="text-xl font-black text-slate-800">{value}</span>
-          </div>
-        </div>
-        <p className="text-[10px] font-bold text-slate-600 text-center mt-2 leading-tight">{label}</p>
-      </div>
-    );
-  };
+  const totalFrek = filteredLogs.reduce((s, l) => s + (Number(l.frekuensi) || 0), 0);
+  const uniqueSnd = new Set(filteredLogs.map((l) => l.snd)).size;
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
+  const pageRows = filteredLogs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const maxStatus = Math.max(1, ...statusChart.map((d) => d.count));
+  const maxMonth = Math.max(1, ...monthChart.map((d) => d.count));
+  const busy = !!progress;
 
   return (
-    <div className="bg-gradient-to-br from-slate-50 to-gray-200 min-h-screen pb-10 font-sans">
-      <header className="bg-gradient-to-r from-slate-900 via-slate-800 to-black text-white shadow-md">
-        <div className="max-w-7xl mx-auto p-4 flex justify-between items-center">
-          <div>
-            <h1 className="text-xl font-black tracking-wide">Caring Analytics Dashboard</h1>
-            <p className="text-xs text-slate-300">Visualisasi Data Harian & Tren</p>
-          </div>
-          <div className="flex gap-2">
-            <button onClick={() => setShowModal(true)} className="text-xs bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-4 py-2 rounded-lg shadow transition">
-              + Input Laporan Harian
-            </button>
-            <Link href="/dashboard" className="text-xs bg-white/20 text-white font-bold px-4 py-2 rounded-lg hover:bg-white/30 transition">
-              🔙 Dashboard
-            </Link>
-          </div>
-        </div>
-      </header>
+    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#ff1e2d] via-[#a8000a] to-[#0B192C] flex flex-col justify-between text-white selection:bg-white selection:text-[#990009] pb-12">
+      {/* Ambient Wallpaper Glow ala macOS */}
+      <div className="pointer-events-none absolute -top-36 -left-36 h-[28rem] w-[28rem] rounded-full bg-[#ff4d58]/35 blur-3xl" />
+      <div className="pointer-events-none absolute top-1/4 -right-32 h-[30rem] w-[30rem] rounded-full bg-[#7a0007]/55 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-40 left-1/4 h-[28rem] w-[28rem] rounded-full bg-[#0B192C]/85 blur-3xl" />
 
-      <div className="max-w-7xl mx-auto p-4 mt-6 space-y-6">
-        
-        {/* Panel Filter Tanggal */}
-        <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col md:flex-row items-center gap-4 border-l-4 border-slate-800">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-600">Dari:</span>
-            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="border p-1.5 rounded text-xs" />
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-600">Sampai:</span>
-            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="border p-1.5 rounded text-xs" />
-          </div>
-          <button onClick={() => { setStartDate(''); setEndDate(''); }} className="text-xs text-red-500 font-bold hover:underline ml-auto">
-            Reset Filter
-          </button>
-        </div>
+      <div className="relative z-10">
+        {/* macOS Top Menu Bar */}
+        <header className="sticky top-0 z-30 px-3 sm:px-6 pt-3">
+          <div className="max-w-6xl mx-auto rounded-2xl bg-black/30 backdrop-blur-2xl border border-white/20 px-4 py-2.5 flex flex-wrap justify-between items-center gap-3 shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
+            <div className="flex items-center gap-3">
+              {/* Traffic Lights macOS */}
+              <div className="flex items-center gap-1.5 pr-1">
+                <Link
+                  href="/dashboard"
+                  title="Kembali ke Dashboard"
+                  className="h-3 w-3 rounded-full bg-[#FF5F56] hover:brightness-110 transition shadow-inner inline-block"
+                />
+                <span className="h-3 w-3 rounded-full bg-[#FFBD2E] shadow-inner inline-block" />
+                <span className="h-3 w-3 rounded-full bg-[#27C93F] shadow-inner inline-block" />
+              </div>
 
-        {/* Ringkasan Total (Berdasarkan Filter) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-gradient-to-br from-blue-500 to-blue-700 text-white rounded-xl p-4 shadow-lg">
-            <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Total Konfirmasi</p>
-            <p className="text-3xl font-black mt-1">{aggregate.total}</p>
+              <div className="bg-white/95 px-2.5 py-1 rounded-xl shadow-sm border border-white/60 flex items-center">
+                <img
+                  src="/logo-telkom.png"
+                  alt="PT Telkom Indonesia"
+                  onError={handleLogoError}
+                  className="h-6 w-auto object-contain"
+                />
+              </div>
+
+              <div className="hidden md:flex items-center gap-2 text-xs">
+                <span className="font-black tracking-tight text-white">Caring Activity &amp; Recap</span>
+                <span className="text-white/35">/</span>
+                <span className="text-rose-100/80 font-medium">
+                  Log harian, mingguan, bulanan dan analitik VOC
+                </span>
+              </div>
+
+              <Link
+                href="/dashboard"
+                className="text-xs bg-white/15 hover:bg-white text-white hover:text-[#990009] border border-white/25 font-extrabold px-3 py-1.5 rounded-xl transition"
+              >
+                &lt;- Dashboard
+              </Link>
+            </div>
+
+            <div className="text-[11px] font-mono text-rose-100/80 hidden sm:block">
+              Anak Magang • Collection EBS
+            </div>
+          </div>
+        </header>
+
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 space-y-6 mt-5">
+          {/* Kontrol Filter & Aksi */}
+          <div className="rounded-[26px] bg-white/12 backdrop-blur-2xl border border-white/20 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.45)] p-5 space-y-4">
+            <div className="flex flex-col md:flex-row justify-between gap-4">
+              <div className="flex flex-wrap gap-2 text-xs font-bold" role="tablist">
+                {FILTERS.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setFilterMode(key)}
+                    role="tab"
+                    aria-selected={filterMode === key}
+                    className={`px-3.5 py-2 rounded-xl transition cursor-pointer ${
+                      filterMode === key
+                        ? 'bg-white text-[#990009] font-black shadow-md'
+                        : 'bg-black/25 hover:bg-white/15 text-rose-100 border border-white/15'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <label
+                  className={`text-xs font-black px-3.5 py-2 rounded-xl shadow transition text-white ${
+                    busy
+                      ? 'bg-white/20 cursor-not-allowed'
+                      : 'bg-emerald-500/85 hover:bg-emerald-500 border border-emerald-200/40 cursor-pointer'
+                  }`}
+                >
+                  Import Excel / CSV
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    disabled={busy}
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={exportExcel}
+                  disabled={!filteredLogs.length}
+                  className="bg-white hover:bg-rose-50 text-[#990009] disabled:opacity-40 text-xs font-black px-3.5 py-2 rounded-xl shadow transition cursor-pointer"
+                >
+                  Export hasil filter
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  disabled={busy || !logs.length}
+                  className="bg-black/30 hover:bg-white text-rose-100 hover:text-[#990009] border border-white/20 disabled:opacity-40 text-xs font-bold px-3.5 py-2 rounded-xl transition cursor-pointer"
+                >
+                  Hapus semua
+                </button>
+              </div>
+            </div>
+
+            {progress && (
+              <ProgressBar
+                done={progress.done}
+                total={progress.total}
+                label={`Mengunggah ${progress.done} dari ${progress.total} baris`}
+              />
+            )}
+
+            <input
+              type="search"
+              placeholder="Cari SND, nama, status, atau VOC..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full bg-black/25 border border-white/20 rounded-xl p-2.5 text-sm text-white placeholder:text-rose-100/50 focus:border-white outline-none transition"
+            />
           </div>
 
-          <div className="bg-gradient-to-br from-amber-500 to-amber-600 text-white rounded-xl p-4 shadow-lg">
-            <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Janji Bayar</p>
-            <p className="text-3xl font-black mt-1">{aggregate.janji_bayar}</p>
-          </div>
-          <div className="bg-gradient-to-br from-indigo-500 to-indigo-700 text-white rounded-xl p-4 shadow-lg">
-            <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Sudah Bayar</p>
-            <p className="text-3xl font-black mt-1">{aggregate.sudah_bayar}</p>
-          </div>
-        </div>
+          {/* KPI + Status */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <div className="rounded-[26px] bg-white/12 backdrop-blur-2xl border border-white/20 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)] p-5 grid grid-cols-3 md:grid-cols-1 gap-4 text-center md:text-left">
+              <div>
+                <p className="text-xs text-rose-100/80 font-semibold">Log tercatat</p>
+                <p className="text-3xl font-black text-white mt-0.5">{filteredLogs.length}</p>
+              </div>
+              <div>
+                <p className="text-xs text-rose-100/80 font-semibold">Pelanggan unik (SND)</p>
+                <p className="text-3xl font-black text-amber-200 mt-0.5">{uniqueSnd}</p>
+              </div>
+              <div>
+                <p className="text-xs text-rose-100/80 font-semibold">Total frekuensi caring</p>
+                <p className="text-3xl font-black text-emerald-300 mt-0.5">{totalFrek}</p>
+              </div>
+            </div>
 
-        {/* Grid: Bar Chart & Donut Chart */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Bar Chart (Tren Harian) */}
-          <div className="bg-white rounded-2xl shadow-sm p-5 border lg:col-span-2">
-            <h3 className="font-bold text-slate-800 text-sm mb-4">Tren Konfirmasi Harian</h3>
-            <div className="h-64 flex items-end justify-start gap-4 border-b border-gray-200 pb-2 overflow-x-auto px-2">
-              {barChartData.length === 0 ? (
-                <p className="text-xs text-gray-400 m-auto">Belum ada data.</p>
+            <div className="rounded-[26px] bg-white/12 backdrop-blur-2xl border border-white/20 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)] p-5 md:col-span-2">
+              <h3 className="font-black text-white text-sm mb-4">Distribusi status caring</h3>
+              {statusChart.length === 0 ? (
+                <p className="text-sm text-rose-100/75">Belum ada data untuk filter ini.</p>
               ) : (
-                barChartData.map((d, i) => {
-                  const hTotal = Math.max(10, (d.total_konfirmasi / maxBar) * 100);
-                  const hUlang = Math.max(10, (d.hasil_caring_ulang / maxBar) * 100);
-                  const dateObj = new Date(d.tgl_report);
-                  const dateLabel = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
-                  
-                  return (
-                    <div key={i} className="flex flex-col items-center min-w-[40px] group relative cursor-pointer pt-6">
-                      {/* Tooltip */}
-                      <div className="absolute -top-8 bg-slate-800 text-white text-[10px] p-2 rounded opacity-0 group-hover:opacity-100 transition pointer-events-none z-10 w-24 text-center shadow-lg">
-                        Total: {d.total_konfirmasi} <br/> Ulang: {d.hasil_caring_ulang}
+                <div className="space-y-3.5">
+                  {statusChart.map((d, i) => (
+                    <div key={d.label}>
+                      <div className="flex justify-between text-xs font-bold mb-1">
+                        <span className="text-rose-100">{d.label}</span>
+                        <span className="font-mono text-white">{d.count}</span>
                       </div>
-                      
-                      <div className="flex items-end gap-1 w-full justify-center h-40">
-                        <div className="w-5 bg-blue-500 rounded-t-sm transition-all hover:bg-blue-600" style={{ height: `${hTotal}%` }}></div>
-                        <div className="w-5 bg-emerald-400 rounded-t-sm transition-all hover:bg-emerald-500" style={{ height: `${hUlang}%` }}></div>
+                      <div className="w-full bg-black/30 h-3.5 rounded-full overflow-hidden border border-white/10">
+                        <div
+                          className={`h-full rounded-full ${BAR_COLORS[i % BAR_COLORS.length]}`}
+                          style={{ width: `${(d.count / maxStatus) * 100}%` }}
+                        />
                       </div>
-                      <span className="text-[10px] font-bold text-slate-600 mt-2 whitespace-nowrap">
-                        {dateLabel}
-                      </span>
                     </div>
-                  );
-                })
+                  ))}
+                </div>
               )}
             </div>
-            <div className="flex gap-4 mt-4 justify-center text-xs font-bold">
-              <span className="flex items-center gap-1"><span className="w-3 h-3 bg-blue-500 rounded"></span> Total Konfirmasi</span>
-              <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-400 rounded"></span> Hasil Ulang</span>
-            </div>
           </div>
 
-          {/* Donut Chart (Komposisi Status) */}
-          <div className="bg-white rounded-2xl shadow-sm p-5 border">
-            <h3 className="font-bold text-slate-800 text-sm mb-4">Total Distribusi Status</h3>
-            <div className="space-y-3 mt-4">
-              {[
-                { label: 'Not Contacted', val: aggregate.not_contacted, color: 'bg-red-500' },
-                { label: 'Contacted', val: aggregate.contacted, color: 'bg-blue-500' },
-                { label: 'Reject', val: aggregate.reject, color: 'bg-purple-500' },
-                { label: 'Janji Bayar', val: aggregate.janji_bayar, color: 'bg-amber-500' },
-                { label: 'Sudah Bayar', val: aggregate.sudah_bayar, color: 'bg-emerald-500' },
-              ].map((item, idx) => {
-                const pct = aggregate.total ? Math.round((item.val / aggregate.total) * 100) : 0;
-                return (
-                  <div key={idx}>
-                    <div className="flex justify-between text-xs font-bold mb-1">
-                      <span className="text-slate-700">{item.label}</span>
-                      <span className="text-slate-900">{item.val} ({pct}%)</span>
-                    </div>
-                    <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
-                      <div className={`h-full ${item.color} rounded-full`} style={{ width: `${pct}%` }}></div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Gauge Charts Laporan Terpilih */}
-        {selectedReport && (
-          <div className="bg-white rounded-2xl shadow-sm p-5 border-t-4 border-[#E4002B]">
-            <div className="flex justify-between items-center mb-4">
-              <h3 className="font-bold text-slate-800 text-sm">
-                Detail Laporan: <span className="text-[#E4002B]">{selectedReport.nama_pic}</span> ({new Date(selectedReport.tgl_report).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })})
-              </h3>
-              <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-1 rounded font-bold">Klik tabel di bawah untuk ganti tanggal</span>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              <Gauge value={selectedReport.not_contacted} max={selectedReport.total_konfirmasi} label="Not Contacted" color="#ef4444" />
-              <Gauge value={selectedReport.contacted} max={selectedReport.total_konfirmasi} label="Contacted" color="#3b82f6" />
-              <Gauge value={selectedReport.reject} max={selectedReport.total_konfirmasi} label="Reject" color="#8b5cf6" />
-
-              <Gauge value={selectedReport.janji_bayar} max={selectedReport.total_konfirmasi} label="Janji Bayar" color="#f59e0b" />
-              <Gauge value={selectedReport.sudah_bayar} max={selectedReport.total_konfirmasi} label="Sudah Bayar" color="#059669" />
-              <Gauge value={selectedReport.tidak_ada_cp} max={selectedReport.total_konfirmasi} label="Tidak Ada CP" color="#64748b" />
-              <Gauge value={selectedReport.kendala_keuangan} max={selectedReport.total_konfirmasi} label="Kendala Keuangan" color="#d97706" />
-              <Gauge value={selectedReport.tagihan_melonjak} max={selectedReport.total_konfirmasi} label="Tagihan Melonjak" color="#be123c" />
-              <Gauge value={selectedReport.sudah_minta_cabut} max={selectedReport.total_konfirmasi} label="Minta Cabut" color="#475569" />
-            </div>
-          </div>
-        )}
-
-        {/* Tabel Riwayat */}
-        <div className="bg-white rounded-2xl shadow-sm p-5 border">
-          <h3 className="font-bold text-slate-800 mb-4">Riwayat Laporan (Klik baris untuk melihat detail)</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="bg-slate-50 text-slate-600 border-b">
-                  <th className="p-3">Tanggal</th>
-                  <th className="p-3">Nama PIC</th>
-                  <th className="p-3 text-center">Total Konfirmasi</th>
-                  <th className="p-3 text-center">Hasil Ulang</th>
-
-                  <th className="p-3 text-center">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredReports.length === 0 ? (
-                   <tr><td colSpan="5" className="text-center p-4 text-slate-500">Tidak ada data pada rentang tanggal ini.</td></tr>
-                ) : filteredReports.map((r) => (
-                  <tr 
-                    key={r.id} 
-                    onClick={() => setSelectedReport(r)}
-                    className={`border-b cursor-pointer transition-colors ${selectedReport?.id === r.id ? 'bg-blue-50 border-blue-200' : 'hover:bg-slate-50'}`}
+          {/* Rekap Bulanan */}
+          <div className="rounded-[26px] bg-white/12 backdrop-blur-2xl border border-white/20 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)] p-5">
+            <h3 className="font-black text-white text-sm mb-6">Aktivitas per bulan (semua data)</h3>
+            <div className="h-48 flex items-end gap-4 border-b border-white/15 pb-2 overflow-x-auto px-2">
+              {monthChart.length === 0 ? (
+                <p className="text-sm text-rose-100/75 m-auto">
+                  Belum ada data bulanan. Import file Excel untuk memulai.
+                </p>
+              ) : (
+                monthChart.map((d) => (
+                  <div
+                    key={d.label}
+                    className="flex flex-col items-center justify-end h-full min-w-[60px]"
                   >
-                    <td className="p-3 font-semibold">{new Date(r.tgl_report).toLocaleDateString('id-ID')}</td>
-                    <td className="p-3 font-bold text-slate-800">{r.nama_pic}</td>
-                    <td className="p-3 text-center font-bold text-blue-600">{r.total_konfirmasi}</td>
-                    <td className="p-3 text-center font-bold text-emerald-600">{r.hasil_caring_ulang}</td>
+                    <span className="text-xs font-mono font-black text-emerald-300 mb-1">
+                      {d.count}
+                    </span>
+                    <div
+                      className="w-12 bg-gradient-to-t from-emerald-500/80 to-emerald-300/90 rounded-t-xl border border-white/20"
+                      style={{ height: `${Math.max(6, (d.count / maxMonth) * 80)}%` }}
+                    />
+                    <span className="text-[10px] font-bold text-rose-100/85 mt-2 whitespace-nowrap">
+                      {d.label}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
 
-                    <td className="p-3 text-center">
-                      <button onClick={(e) => handleDelete(r.id, e)} className="text-red-500 hover:text-red-700 font-bold px-2 py-1 bg-red-50 rounded">Hapus</button>
-                    </td>
+          {/* Tabel Log Caring */}
+          <div className="rounded-[26px] bg-white/12 backdrop-blur-2xl border border-white/20 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.5)] p-5">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-white/15 bg-black/35 text-rose-100">
+                    <th className="p-3">Tanggal</th>
+                    <th className="p-3">SND / Layanan</th>
+                    <th className="p-3">Nama pelanggan</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3 text-center">Frekuensi</th>
+                    <th className="p-3">VOC / Catatan</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {loadingList ? (
+                    <tr>
+                      <td colSpan="6" className="text-center p-6 text-rose-100/80">
+                        Memuat data...
+                      </td>
+                    </tr>
+                  ) : pageRows.length === 0 ? (
+                    <tr>
+                      <td colSpan="6" className="text-center p-6 text-rose-100/80">
+                        Tidak ada log yang cocok dengan filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    pageRows.map((l) => (
+                      <tr
+                        key={l.id}
+                        className="border-b border-white/10 hover:bg-white/10 text-white transition"
+                      >
+                        <td className="p-3 font-semibold text-white whitespace-nowrap">
+                          {formatTanggal(l.tgl_caring)}
+                        </td>
+                        <td className="p-3 font-mono font-bold text-amber-200">{l.snd}</td>
+                        <td className="p-3 font-bold text-white">{l.nama_ncli}</td>
+                        <td className="p-3">
+                          <span className="bg-amber-300/20 border border-amber-200/40 text-amber-200 px-2.5 py-1 rounded-lg text-[10px] font-extrabold">
+                            {l.status_caring || '-'}
+                          </span>
+                        </td>
+                        <td className="p-3 font-mono font-black text-center text-base text-emerald-300">
+                          {l.frekuensi}
+                        </td>
+                        <td className="p-3 text-rose-100/85 max-w-xs">
+                          {l.voc ? `"${l.voc}"` : '-'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {filteredLogs.length > PAGE_SIZE && (
+              <div className="flex flex-col sm:flex-row justify-between items-center gap-3 mt-4 pt-4 border-t border-white/15 text-xs">
+                <span className="text-rose-100/80">
+                  {(page - 1) * PAGE_SIZE + 1}-{Math.min(page * PAGE_SIZE, filteredLogs.length)} dari{' '}
+                  {filteredLogs.length} data
+                </span>
+                <div className="flex gap-2 items-center">
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page === 1}
+                    className="px-3 py-1.5 font-bold bg-black/30 hover:bg-white text-white hover:text-[#990009] border border-white/20 rounded-xl disabled:opacity-40 transition cursor-pointer"
+                  >
+                    Sebelumnya
+                  </button>
+                  <span className="font-bold text-white">
+                    Hal {page} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={page === totalPages}
+                    className="px-3 py-1.5 font-bold bg-black/30 hover:bg-white text-white hover:text-[#990009] border border-white/20 rounded-xl disabled:opacity-40 transition cursor-pointer"
+                  >
+                    Berikutnya
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-
       </div>
-
-      {/* Modal Input */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col">
-            <div className="bg-slate-900 p-4 flex justify-between items-center text-white">
-              <h3 className="font-bold">Paste Laporan Harian</h3>
-              <button onClick={() => setShowModal(false)} className="text-white/70 hover:text-white">✖</button>
-            </div>
-            <div className="p-5">
-              <p className="text-xs text-slate-500 mb-2">Copy teks laporan dari WhatsApp, lalu paste di sini:</p>
-              <textarea
-                rows="10"
-                value={pasteText}
-                onChange={(e) => setPasteText(e.target.value)}
-                placeholder="Nama : Wildan Sani&#10;Tgl report : 04-12-2026&#10;Total Konfirmasi : 74&#10;..."
-                className="w-full border-2 border-slate-200 rounded-xl p-3 text-xs font-mono outline-none focus:border-slate-800 focus:ring-2 focus:ring-slate-200 bg-slate-50"
-              />
-            </div>
-            <div className="bg-slate-50 p-4 border-t flex justify-end gap-2">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2 text-xs font-bold text-slate-600 bg-white border rounded-lg">Batal</button>
-              <button onClick={handleParseAndSave} disabled={isLoading} className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-md disabled:opacity-50 transition">
-                {isLoading ? 'Memproses...' : 'Simpan & Visualisasikan'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {toastNode}
     </div>
   );
 }
-
-
