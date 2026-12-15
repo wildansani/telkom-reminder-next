@@ -440,9 +440,14 @@ export default function MyBrainsSaldoPage() {
           )}
 
           {/* Tab Jenis Laporan MyBrains */}
-          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm">
-            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-2 px-1">
-              Kategori Laporan MyBrains
+          <div className="rounded-2xl bg-white/12 backdrop-blur-xl border border-white/20 p-3.5 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-100/85">
+                Kategori Laporan MyBrains
+              </span>
+              <span className="text-[11px] font-mono font-bold text-amber-200">
+                Aktif: {selectedJudul}
+              </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {REPORT_PRESETS.map((preset) => {
@@ -452,10 +457,10 @@ export default function MyBrainsSaldoPage() {
                     key={preset}
                     type="button"
                     onClick={() => setSelectedJudul(preset)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                       active
-                        ? 'bg-[#E30613] text-white shadow-sm'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                        ? 'bg-white text-[#990009] shadow-md'
+                        : 'bg-black/25 hover:bg-white/15 text-rose-100 border border-white/15'
                     }`}
                   >
                     {preset}
@@ -467,51 +472,62 @@ export default function MyBrainsSaldoPage() {
 
           {/* KPI Executive Bar: Pagi vs Sore */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-[#0B192C]">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="rounded-2xl bg-white/12 backdrop-blur-xl border border-white/20 p-4 shadow-lg">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-100/90">
                 Posisi Saldo Tagihan ({formatTanggalIndo(selectedTanggal)})
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
-                  <div className="text-[10px] font-bold text-slate-500">SESI PAGI</div>
-                  <div className="font-mono font-black text-sm text-[#0B192C] mt-0.5">{formatRupiah(pagiSaldo)}</div>
+              <div className="text-[11px] font-mono font-bold text-amber-200 mt-0.5">
+                {selectedJudul}
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+                <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
+                  <div className="text-[10px] font-bold text-rose-100/75">SESI PAGI</div>
+                  <div className="font-mono font-black text-sm text-white mt-0.5">{formatRupiah(pagiSaldo)}</div>
                 </div>
-                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
-                  <div className="text-[10px] font-bold text-slate-500">SESI SORE</div>
-                  <div className="font-mono font-black text-sm text-[#E30613] mt-0.5">{formatRupiah(soreSaldo)}</div>
+                <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
+                  <div className="text-[10px] font-bold text-rose-100/75">SESI SORE</div>
+                  <div className="font-mono font-black text-sm text-amber-200 mt-0.5">{formatRupiah(soreSaldo)}</div>
                 </div>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm border-t-4 border-t-[#E30613]">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="rounded-2xl bg-white/12 backdrop-blur-xl border border-white/20 p-4 shadow-lg">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-rose-100/90">
                 Cash Collection ({formatTanggalIndo(selectedTanggal)})
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
-                  <div className="text-[10px] font-bold text-slate-500">SESI PAGI</div>
-                  <div className="font-mono font-black text-sm text-[#0B192C] mt-0.5">{formatRupiah(pagiCash)}</div>
+              <div className="text-[11px] font-mono font-bold text-emerald-200 mt-0.5">
+                {selectedJudul}
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
+                <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
+                  <div className="text-[10px] font-bold text-rose-100/75">SESI PAGI</div>
+                  <div className="font-mono font-black text-sm text-white mt-0.5">{formatRupiah(pagiCash)}</div>
                 </div>
-                <div className="bg-slate-50 p-2 rounded-lg border border-slate-200">
-                  <div className="text-[10px] font-bold text-slate-500">SESI SORE</div>
-                  <div className="font-mono font-black text-sm text-emerald-700 mt-0.5">{formatRupiah(soreCash)}</div>
+                <div className="bg-black/25 p-2.5 rounded-xl border border-white/15">
+                  <div className="text-[10px] font-bold text-rose-100/75">SESI SORE</div>
+                  <div className="font-mono font-black text-sm text-emerald-300 mt-0.5">{formatRupiah(soreCash)}</div>
                 </div>
               </div>
             </div>
 
-            <div className="bg-[#0B192C] text-white rounded-xl p-4 shadow-sm flex flex-col justify-between">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                Delta Pergerakan Pagi → Sore
+            <div className="rounded-2xl bg-black/35 backdrop-blur-xl border border-white/20 text-white p-4 shadow-lg flex flex-col justify-between">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-rose-100/80">
+                  Delta Pergerakan Pagi → Sore
+                </div>
+                <div className="text-[11px] font-mono font-bold text-amber-200 mt-0.5">
+                  {selectedJudul}
+                </div>
               </div>
-              <div className="mt-2 space-y-1 text-xs">
+              <div className="mt-2.5 space-y-1.5 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-slate-300">Selisih Saldo:</span>
+                  <span className="text-rose-100/80">Selisih Saldo:</span>
                   <span className="font-mono font-black text-amber-300">
                     {soreSaldo - pagiSaldo > 0 ? `+${formatRupiah(soreSaldo - pagiSaldo)}` : formatRupiah(soreSaldo - pagiSaldo)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-300">Selisih Cash Coll:</span>
+                  <span className="text-rose-100/80">Selisih Cash Coll:</span>
                   <span className="font-mono font-black text-emerald-300">
                     {soreCash - pagiCash > 0 ? `+${formatRupiah(soreCash - pagiCash)}` : formatRupiah(soreCash - pagiCash)}
                   </span>
@@ -910,3 +926,4 @@ export default function MyBrainsSaldoPage() {
     </div>
   );
 }
+
