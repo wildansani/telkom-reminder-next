@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { readWorkbookFromFile, loadXlsx } from '../../../lib/xlsxLoader';
 import { parseCaringWorkbook } from '../../../lib/caringParser';
 import { uploadItemsInChunks } from '../../../lib/chunkedSync';
-import { useToast, ProgressBar } from '../../../components/ui';
 
 const PAGE_SIZE = 50;
 const BAR_COLORS = [
@@ -55,9 +54,18 @@ export default function CaringLogPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [progress, setProgress] = useState(null); // { done, total }
+  const [toast, setToast] = useState(null); // { message, type }
   const fileRef = useRef(null);
+  const timerRef = useRef(null);
   const router = useRouter();
-  const { show, toastNode } = useToast();
+
+  const show = (message, type = 'info', duration = 4500) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setToast({ message, type });
+    if (duration > 0) {
+      timerRef.current = setTimeout(() => setToast(null), duration);
+    }
+  };
 
   const fetchLogs = async (userId) => {
     setLoadingList(true);
@@ -80,6 +88,12 @@ export default function CaringLogPage() {
     setUser(u);
     fetchLogs(u.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
   }, []);
 
   useEffect(() => setPage(1), [filterMode, search]);
@@ -107,7 +121,7 @@ export default function CaringLogPage() {
 
       if (items.length === 0) {
         show(
-          `Tidak ada baris valid dari ${total} baris.\nPastikan ada kolom SND dan Tanggal (contoh header: Tgl Caring, SND, Nama, Status, Frekuensi, VOC).`,
+          `Tidak ada baris valid dari ${total} baris. Pastikan ada kolom SND dan Tanggal (contoh header: Tgl Caring, SND, Nama, Status, Frekuensi, VOC).`,
           'error',
           9000
         );
@@ -221,6 +235,9 @@ export default function CaringLogPage() {
   const maxStatus = Math.max(1, ...statusChart.map((d) => d.count));
   const maxMonth = Math.max(1, ...monthChart.map((d) => d.count));
   const busy = !!progress;
+  const progressPct = progress
+    ? Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))
+    : 0;
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-[#ff1e2d] via-[#a8000a] to-[#0B192C] flex flex-col justify-between text-white selection:bg-white selection:text-[#990009] pb-12">
@@ -339,11 +356,20 @@ export default function CaringLogPage() {
             </div>
 
             {progress && (
-              <ProgressBar
-                done={progress.done}
-                total={progress.total}
-                label={`Mengunggah ${progress.done} dari ${progress.total} baris`}
-              />
+              <div className="space-y-1.5 bg-black/25 p-3 rounded-xl border border-white/15">
+                <div className="flex justify-between text-xs font-bold text-rose-100">
+                  <span>
+                    Mengunggah {progress.done} dari {progress.total} baris
+                  </span>
+                  <span className="font-mono text-amber-200">{progressPct}%</span>
+                </div>
+                <div className="w-full h-2.5 bg-black/40 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400 transition-all duration-200"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
             )}
 
             <input
@@ -515,7 +541,19 @@ export default function CaringLogPage() {
           </div>
         </div>
       </div>
-      {toastNode}
+
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-md rounded-2xl bg-black/80 backdrop-blur-xl border border-white/25 text-white px-4 py-3 text-xs font-bold shadow-2xl flex items-start justify-between gap-3">
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-rose-200 hover:text-white font-mono cursor-pointer"
+          >
+            x
+          </button>
+        </div>
+      )}
     </div>
   );
 }
