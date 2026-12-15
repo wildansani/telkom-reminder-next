@@ -119,7 +119,7 @@ export default function MainDashboardMenu() {
 
   if (!user) return null;
 
-  const displayName = user.nama_lengkap || user.name || user.username || 'Account Manager';
+  const displayName = user.nama_lengkap || user.name || user.username || 'Anak Magang';
   const todayFormatted = new Date().toLocaleDateString('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -202,7 +202,9 @@ export default function MainDashboardMenu() {
               <div className="hidden md:flex items-center gap-2 text-xs">
                 <span className="font-black tracking-tight text-white">Finder • EBS Workspace</span>
                 <span className="text-white/35">/</span>
-                <span className="text-rose-100/80 font-medium">Enterprise &amp; Business Service</span>
+                <span className="text-rose-100/80 font-medium">
+                  Enterprise &amp; Business Service • Collection
+                </span>
               </div>
             </div>
 
@@ -210,7 +212,7 @@ export default function MainDashboardMenu() {
               <div className="hidden sm:flex flex-col text-right leading-tight">
                 <span className="text-xs font-extrabold text-white">{displayName}</span>
                 <span className="text-[10px] font-semibold text-rose-100/75">
-                  Account Manager • EBS
+                  Anak Magang • Collection EBS
                 </span>
               </div>
               <button
@@ -231,7 +233,7 @@ export default function MainDashboardMenu() {
             <div className="px-6 py-3 bg-white/10 border-b border-white/15 flex items-center justify-between text-[11px] text-rose-100/85">
               <div className="flex items-center gap-2 font-mono">
                 <span className="h-2 w-2 rounded-full bg-emerald-300" />
-                <span>session://ebs-portal</span>
+                <span>session://ebs-collection-magang</span>
               </div>
               <span className="font-semibold">{todayFormatted}</span>
             </div>
@@ -242,7 +244,7 @@ export default function MainDashboardMenu() {
                 Semangat Pagi, {displayName}
               </h1>
               <p className="text-xs md:text-sm text-rose-100/85 mt-1.5 max-w-2xl leading-relaxed">
-                Dashboard terpadu operasional Enterprise &amp; Business Service. Pantau prospek penawaran, collection piutang, dan pengingat tagihan Indibiz dalam satu pintu.
+                Dashboard pendukung kegiatan magang di bagian Collection, Enterprise &amp; Business Service. Pantau pengingat tagihan Indibiz, surat tagihan, laporan caring, visit collection, dan saldo tagihan MyBrains dalam satu pintu.
               </p>
             </div>
           </div>
