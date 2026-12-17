@@ -133,7 +133,7 @@ export default function LoginPage() {
                 </h1>
                 <p className="text-xs text-rose-100/80">
                   {step === 'credentials'
-                    ? 'Masuk menggunakan akun Account Manager terdaftar'
+                    ? 'Masuk menggunakan akun tim EBS terdaftar'
                     : 'Masukkan 6 digit kode otentikasi yang dikirim ke Telegram'}
                 </p>
               </div>
@@ -269,3 +269,4 @@ export default function LoginPage() {
     </div>
   );
 }
+
