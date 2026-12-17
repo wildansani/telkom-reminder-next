@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -6,7 +6,7 @@ import Link from 'next/link';
 const MODULES = [
   {
     href: '/dashboard/indibiz',
-    code: '03 • INDIBIZ',
+    code: 'INDIBIZ',
     title: 'Indibiz Reminder',
     desc: 'Auto-generator chat tagihan Indibiz. Pilih pelanggan, revisi nominal, dan kirim via WhatsApp.',
     dockLabel: 'Indibiz',
@@ -14,7 +14,7 @@ const MODULES = [
   },
   {
     href: '/dashboard/surat-tagihan',
-    code: '04 • SURAT TAGIHAN',
+    code: 'SURAT TAGIHAN',
     title: 'Surat Tagihan',
     desc: 'Buat surat resmi Penyelesaian Tunggakan Telkom lengkap dengan upload TTD, QR, dan PDF.',
     dockLabel: 'Surat A4',
@@ -22,7 +22,7 @@ const MODULES = [
   },
   {
     href: '/dashboard/caring',
-    code: '05 • CARING',
+    code: 'CARING',
     title: 'Laporan Caring',
     desc: 'Rekap data caring harian, mingguan, dan bulanan. Lengkap dengan grafik status & VOC.',
     dockLabel: 'Caring',
@@ -30,7 +30,7 @@ const MODULES = [
   },
   {
     href: '/dashboard/visit-collection',
-    code: '06 • VISIT COLLECTION',
+    code: 'VISIT COLLECTION',
     title: 'Visit Collection',
     desc: 'Update performansi visit collection per Datel & Telda, delta pagi ke sore, dan salin rekap teks.',
     dockLabel: 'Visit',
@@ -38,7 +38,7 @@ const MODULES = [
   },
   {
     href: '/dashboard/mybrains',
-    code: '07 • MYBRAINS',
+    code: 'MYBRAINS',
     title: 'Saldo Tagihan (MyBrains)',
     desc: 'Update saldo tagihan, cash coll, %C3MR, %ACH, dan gap pagi/sore via screenshot OCR per tanggal.',
     dockLabel: 'MyBrains',
@@ -201,10 +201,10 @@ export default function MainDashboardMenu() {
               </div>
 
               <div className="hidden md:flex items-center gap-2 text-xs">
-                <span className="font-black tracking-tight text-white">Finder • EBS Workspace</span>
+                <span className="font-black tracking-tight text-white">Finder � EBS Workspace</span>
                 <span className="text-white/35">/</span>
                 <span className="text-rose-100/80 font-medium">
-                  Enterprise &amp; Business Service • Collection
+                  Enterprise &amp; Business Service � Collection
                 </span>
               </div>
             </div>
@@ -213,7 +213,7 @@ export default function MainDashboardMenu() {
               <div className="hidden sm:flex flex-col text-right leading-tight">
                 <span className="text-xs font-extrabold text-white">{displayName}</span>
                 <span className="text-[10px] font-semibold text-rose-100/75">
-                  {isMentor ? 'Mentor • Monitoring Caring' : 'Anak Magang • Collection EBS'}
+                  {isMentor ? 'Mentor � Monitoring Caring' : 'Anak Magang � Collection EBS'}
                 </span>
               </div>
               <button
