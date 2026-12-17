@@ -25,7 +25,46 @@ const toRowKind = (v) => {
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
+    const role = String(searchParams.get('role') || '').toLowerCase();
+    const targetUserId = searchParams.get('targetUserId');
     const userId = Number(searchParams.get('userId'));
+
+    if (role === 'mentor') {
+      const interns = await sql`
+        SELECT DISTINCT u.id, u.username, COALESCE(u.name, u.nama_lengkap, u.username) AS name
+        FROM users u
+        WHERE LOWER(COALESCE(u.role, 'am')) <> 'mentor'
+        ORDER BY name ASC
+      `;
+
+      const rows =
+        targetUserId && targetUserId !== 'all'
+          ? await sql`
+              SELECT id, user_id, tanggal_visit, sesi, datel, nama_telda,
+                     pickup, dikunjungi, bertemu, janji_bayar, lunas,
+                     COALESCE(ach_pct, '') AS ach_pct,
+                     COALESCE(kode_ar, '') AS kode_ar,
+                     COALESCE(row_kind, 'telda') AS row_kind,
+                     created_at
+              FROM visit_collection
+              WHERE user_id = ${Number(targetUserId)}
+              ORDER BY tanggal_visit DESC, CASE WHEN sesi = 'Sore' THEN 2 ELSE 1 END DESC, id ASC
+            `
+          : await sql`
+              SELECT id, user_id, tanggal_visit, sesi, datel, nama_telda,
+                     pickup, dikunjungi, bertemu, janji_bayar, lunas,
+                     COALESCE(ach_pct, '') AS ach_pct,
+                     COALESCE(kode_ar, '') AS kode_ar,
+                     COALESCE(row_kind, 'telda') AS row_kind,
+                     created_at
+              FROM visit_collection
+              ORDER BY tanggal_visit DESC, CASE WHEN sesi = 'Sore' THEN 2 ELSE 1 END DESC, id ASC
+              LIMIT 400
+            `;
+
+      return NextResponse.json({ data: rows, interns }, { status: 200 });
+    }
+
     if (!userId) {
       return NextResponse.json({ message: 'User ID diperlukan' }, { status: 400 });
     }

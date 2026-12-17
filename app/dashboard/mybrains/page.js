@@ -186,12 +186,13 @@ export default function MyBrainsSaldoPage() {
     }
     const parsed = JSON.parse(saved);
     setUser(parsed);
-    loadRows(parsed.id);
+    loadRows(parsed, 'all');
   }, [router]);
 
   const loadRows = async (userId, targetTgl = null, targetSesi = null, targetJudul = null) => {
     try {
-      const res = await fetch(`/api/mybrains?userId=${userId}`);
+      const fetchUrl = mentorMode ? '/api/mybrains?role=mentor&targetUserId=' + encodeURIComponent(targetIntern) : '/api/mybrains?userId=' + encodeURIComponent(uid);
+      const res = await fetch(fetchUrl, { cache: 'no-store' });
       const json = await res.json();
       if (res.ok) {
         const list = (json.data || []).map((r) => ({
@@ -324,7 +325,7 @@ export default function MyBrainsSaldoPage() {
       );
       if (res.ok) {
         setStatusMsg('🗑️ Snapshot terpilih dihapus.');
-        await loadRows(user.id);
+        await loadRows(user, selectedInternId);
       }
     } catch (err) {
       alert('❌ Gagal menghapus: ' + err.message);
@@ -441,6 +442,7 @@ export default function MyBrainsSaldoPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                hidden={isMentor}
                 onClick={() => openPasteModal('Pagi')}
                 className="text-xs bg-black/35 hover:bg-black/50 text-white border border-white/25 font-extrabold px-3.5 py-2 rounded-xl shadow-sm transition cursor-pointer"
               >
@@ -449,6 +451,7 @@ export default function MyBrainsSaldoPage() {
 
               <button
                 type="button"
+                hidden={isMentor}
                 onClick={() => openPasteModal('Sore')}
                 className="text-xs bg-white hover:bg-rose-50 text-[#990009] font-black px-3.5 py-2 rounded-xl shadow-md transition cursor-pointer"
               >
@@ -458,6 +461,7 @@ export default function MyBrainsSaldoPage() {
               {pagiRows.length > 0 && soreRows.length === 0 && (
                 <button
                   type="button"
+                  hidden={isMentor}
                   onClick={handleCopyPagiToSore}
                   className="text-xs bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold px-3 py-2 rounded-xl transition cursor-pointer"
                 >
@@ -468,7 +472,35 @@ export default function MyBrainsSaldoPage() {
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-3 sm:px-6 mt-5 mb-12 space-y-5">
+              {isMentor && (
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 mt-4">
+          <div className="rounded-2xl bg-black/30 backdrop-blur-xl border border-white/20 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] font-black uppercase tracking-wider bg-emerald-400/20 border border-emerald-300/40 text-emerald-200 px-2.5 py-1 rounded-lg">
+                Mode Mentor • Read-Only
+              </span>
+              <span className="text-xs text-rose-100/85">Pantau update snapshot pagi/sore anak magang</span>
+            </div>
+            <select
+              value={selectedInternId}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedInternId(val);
+                loadRows(user, val);
+              }}
+              className="bg-black/45 border border-white/25 rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none"
+            >
+              <option value="all" className="bg-[#0B192C] text-white">Semua Anak Magang</option>
+              {interns.map((it) => (
+                <option key={it.id} value={it.id} className="bg-[#0B192C] text-white">
+                  {it.name} ({it.username})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 mt-5 mb-12 space-y-5">
           {statusMsg && (
             <div className="rounded-2xl bg-white/15 backdrop-blur-xl border border-white/30 text-white text-xs font-bold px-4 py-3 shadow-lg">
               {statusMsg}
@@ -701,6 +733,7 @@ export default function MyBrainsSaldoPage() {
                 {activeRows.length > 0 && (
                   <button
                     type="button"
+                    hidden={isMentor}
                     onClick={handleDeleteSnapshot}
                     className="text-[11px] font-bold bg-black/35 hover:bg-white text-rose-100 hover:text-[#990009] border border-white/20 px-3 py-1 rounded-xl transition cursor-pointer"
                   >
@@ -737,6 +770,7 @@ export default function MyBrainsSaldoPage() {
                         <div className="mt-3 flex justify-center gap-2">
                           <button
                             type="button"
+                            hidden={isMentor}
                             onClick={() => openPasteModal(selectedSesi)}
                             className="bg-white hover:bg-rose-50 text-[#990009] text-xs font-black px-4 py-2 rounded-xl shadow-md transition cursor-pointer"
                           >
@@ -998,6 +1032,7 @@ export default function MyBrainsSaldoPage() {
               <button
                 type="button"
                 disabled={saving || draftItems.length === 0}
+                hidden={isMentor}
                 onClick={handleSave}
                 className="text-xs bg-white hover:bg-rose-50 text-[#990009] font-black px-5 py-2 rounded-xl disabled:opacity-40 shadow-md transition cursor-pointer"
               >
@@ -1010,3 +1045,5 @@ export default function MyBrainsSaldoPage() {
     </div>
   );
 }
+
+
