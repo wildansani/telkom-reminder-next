@@ -199,7 +199,9 @@ export default function CaringDashboardPage() {
   const loadReports = async (userObj, keepId = null, targetIntern = 'all') => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/caring?userId=${userId}`);
+      const mentorMode = String(userObj?.role || '').toLowerCase() === 'mentor';
+      const url = mentorMode ? '/api/caring?role=mentor&targetUserId=' + encodeURIComponent(targetIntern) : '/api/caring?userId=' + encodeURIComponent(userObj.id);
+      const res = await fetch(url);
       const json = await res.json();
       if (!res.ok) throw new Error(json.message || 'Gagal memuat laporan caring');
       const list = Array.isArray(json.data) ? json.data : [];
@@ -954,4 +956,7 @@ export default function CaringDashboardPage() {
     </div>
   );
 }
+
+
+
 
