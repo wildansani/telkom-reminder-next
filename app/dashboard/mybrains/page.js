@@ -163,6 +163,9 @@ function parsePastedMyBrains(rawText) {
 export default function MyBrainsSaldoPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
+  const [interns, setInterns] = useState([]);
+  const [selectedInternId, setSelectedInternId] = useState('all');
+  const isMentor = String(user?.role || '').toLowerCase() === 'mentor';
   const [allRows, setAllRows] = useState([]);
 
   const [selectedTanggal, setSelectedTanggal] = useState(() => new Date().toISOString().slice(0, 10));
@@ -189,7 +192,9 @@ export default function MyBrainsSaldoPage() {
     loadRows(parsed, 'all');
   }, [router]);
 
-  const loadRows = async (userId, targetTgl = null, targetSesi = null, targetJudul = null) => {
+  const loadRows = async (userObj, targetTgl = null, targetSesi = null, targetJudul = null, targetIntern = selectedInternId) => {
+    const uid = typeof userObj === 'object' ? userObj?.id : userObj;
+    const mentorMode = typeof userObj === 'object' && String(userObj?.role || '').toLowerCase() === 'mentor';
     try {
       const fetchUrl = mentorMode ? '/api/mybrains?role=mentor&targetUserId=' + encodeURIComponent(targetIntern) : '/api/mybrains?userId=' + encodeURIComponent(uid);
       const res = await fetch(fetchUrl, { cache: 'no-store' });
@@ -1045,5 +1050,6 @@ export default function MyBrainsSaldoPage() {
     </div>
   );
 }
+
 
 

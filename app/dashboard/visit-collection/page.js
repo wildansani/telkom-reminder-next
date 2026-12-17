@@ -263,10 +263,11 @@ function extractSessionSummary(rows) {
 export default function VisitCollectionPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
-  const [allRows, setAllRows] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [interns, setInterns] = useState([]);
   const [selectedInternId, setSelectedInternId] = useState('all');
+  const isMentor = String(user?.role || '').toLowerCase() === 'mentor';
+  const [allRows, setAllRows] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   const [selectedTanggal, setSelectedTanggal] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedSesi, setSelectedSesi] = useState('Pagi');
@@ -291,7 +292,9 @@ export default function VisitCollectionPage() {
     loadRows(parsed, 'all');
   }, [router]);
 
-  const loadRows = async (userId, targetTgl = null, targetSesi = null) => {
+  const loadRows = async (userObj, targetTgl = null, targetSesi = null, targetIntern = selectedInternId) => {
+    const uid = typeof userObj === 'object' ? userObj?.id : userObj;
+    const mentorMode = typeof userObj === 'object' && String(userObj?.role || '').toLowerCase() === 'mentor';
     setLoading(true);
     try {
       const fetchUrl = mentorMode ? '/api/visit?role=mentor&targetUserId=' + encodeURIComponent(targetIntern) : '/api/visit?userId=' + encodeURIComponent(uid);
@@ -1145,5 +1148,6 @@ function FragmentGroup({ datel, stats, rows }) {
     </>
   );
 }
+
 
 
