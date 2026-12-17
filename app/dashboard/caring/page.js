@@ -185,6 +185,8 @@ export default function CaringDashboardPage() {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [selectedId, setSelectedId] = useState(null);
+  const [interns, setInterns] = useState([]);
+  const [selectedInternId, setSelectedInternId] = useState('all');
 
   const [showModal, setShowModal] = useState(false);
   const [rawPaste, setRawPaste] = useState('');
@@ -192,7 +194,9 @@ export default function CaringDashboardPage() {
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
-  const loadReports = async (userId, keepId = null) => {
+  const isMentor = String(user?.role || '').toLowerCase() === 'mentor';
+
+  const loadReports = async (userObj, keepId = null, targetIntern = 'all') => {
     setLoading(true);
     try {
       const res = await fetch(`/api/caring?userId=${userId}`);
@@ -200,6 +204,7 @@ export default function CaringDashboardPage() {
       if (!res.ok) throw new Error(json.message || 'Gagal memuat laporan caring');
       const list = Array.isArray(json.data) ? json.data : [];
       setReports(list);
+      if (Array.isArray(json.interns)) setInterns(json.interns);
       if (keepId) {
         setSelectedId(keepId);
       } else if (list.length > 0) {
@@ -222,7 +227,7 @@ export default function CaringDashboardPage() {
     }
     const parsed = JSON.parse(saved);
     setUser(parsed);
-    loadReports(parsed.id);
+    loadReports(parsed, null, 'all');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
@@ -279,7 +284,7 @@ export default function CaringDashboardPage() {
       setStatusMsg(
         `Laporan harian tersimpan: ${payloadData.nama_pic} (${formatTanggalIndo(payloadData.tgl_report)}) — Total Konfirmasi: ${payloadData.total_konfirmasi}.`
       );
-      await loadReports(user.id, json.data?.id || null);
+      await loadReports(user, json.data?.id || null, selectedInternId);
     } catch (err) {
       setStatusMsg('Gagal menyimpan: ' + err.message);
     } finally {
@@ -296,7 +301,7 @@ export default function CaringDashboardPage() {
       if (!res.ok) throw new Error(json.message || 'Gagal menghapus');
       setStatusMsg('Laporan harian dihapus.');
       if (selectedId === id) setSelectedId(null);
-      await loadReports(user.id);
+      await loadReports(user, null, selectedInternId);
     } catch (err) {
       setStatusMsg('Gagal menghapus: ' + err.message);
     }
@@ -397,13 +402,19 @@ export default function CaringDashboardPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openInputModal}
-                className="text-xs bg-white hover:bg-rose-50 text-[#990009] font-black px-3.5 py-2 rounded-xl shadow-md transition cursor-pointer"
-              >
-                + Input Laporan Harian
-              </button>
+              {isMentor ? (
+                <span className="text-[11px] font-black bg-emerald-400/20 border border-emerald-300/40 text-emerald-200 px-3 py-1.5 rounded-xl">
+                  Mode Mentor • Read-Only
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openInputModal}
+                  className="text-xs bg-white hover:bg-rose-50 text-[#990009] font-black px-3.5 py-2 rounded-xl shadow-md transition cursor-pointer"
+                >
+                  + Input Laporan Harian
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -419,6 +430,35 @@ export default function CaringDashboardPage() {
               >
                 x
               </button>
+            </div>
+          )}
+
+          {isMentor && (
+            <div className="rounded-[24px] bg-white/12 backdrop-blur-2xl border border-white/20 p-4 shadow-[0_16px_40px_-14px_rgba(0,0,0,0.45)] flex flex-wrap justify-between items-center gap-3">
+              <div>
+                <h2 className="text-sm font-black text-white">Filter Progres Anak Magang</h2>
+                <p className="text-[11px] text-rose-100/80">
+                  Pilih semua anak magang atau pantau satu nama secara spesifik
+                </p>
+              </div>
+              <select
+                value={selectedInternId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedInternId(val);
+                  loadReports(user, null, val);
+                }}
+                className="bg-black/35 border border-white/25 rounded-xl px-3.5 py-2 text-xs font-bold text-white outline-none focus:border-white"
+              >
+                <option value="all" className="bg-[#0B192C] text-white">
+                  Semua Anak Magang
+                </option>
+                {interns.map((it) => (
+                  <option key={it.id} value={it.id} className="bg-[#0B192C] text-white">
+                    {it.name} ({it.username})
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -778,13 +818,17 @@ export default function CaringDashboardPage() {
                             {Number(r.hasil_caring_ulang || 0)}
                           </td>
                           <td className="py-2.5 px-3.5 border border-white/10 text-center">
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteRow(r.id, e)}
-                              className="text-[11px] font-bold bg-black/35 hover:bg-white text-rose-200 hover:text-[#990009] border border-white/20 px-2.5 py-1 rounded-lg transition cursor-pointer"
-                            >
-                              Hapus
-                            </button>
+                            {isMentor ? (
+                              <span className="text-[10px] font-bold text-rose-100/60">Read-Only</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteRow(r.id, e)}
+                                className="text-[11px] font-bold bg-black/35 hover:bg-white text-rose-200 hover:text-[#990009] border border-white/20 px-2.5 py-1 rounded-lg transition cursor-pointer"
+                              >
+                                Hapus
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -910,3 +954,4 @@ export default function CaringDashboardPage() {
     </div>
   );
 }
+

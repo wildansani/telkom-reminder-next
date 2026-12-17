@@ -5,10 +5,54 @@ import { NextResponse } from 'next/server';
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const userId = searchParams.get('userId');
-  if (!userId) return NextResponse.json({ message: 'User ID diperlukan' }, { status: 400 });
+  const role = String(searchParams.get('role') || '').toLowerCase();
+  const targetUserId = searchParams.get('targetUserId');
 
   try {
-    const data = await sql`SELECT * FROM daily_caring_reports WHERE user_id = ${Number(userId)} ORDER BY tgl_report DESC LIMIT 50`;
+    // Mode khusus MENTOR: pantau semua laporan caring anak magang atau filter 1 anak magang
+    if (role === 'mentor') {
+      const interns = await sql`
+        SELECT DISTINCT u.id, u.username, COALESCE(u.name, u.username) AS name
+        FROM users u
+        WHERE LOWER(COALESCE(u.role, 'am')) <> 'mentor'
+        ORDER BY name ASC
+      `;
+
+      let data;
+      if (targetUserId && targetUserId !== 'all') {
+        data = await sql`
+          SELECT d.*, COALESCE(u.name, u.username, d.nama_pic) AS user_name
+          FROM daily_caring_reports d
+          LEFT JOIN users u ON u.id = d.user_id
+          WHERE d.user_id = ${Number(targetUserId)}
+          ORDER BY d.tgl_report DESC, d.id DESC
+          LIMIT 200
+        `;
+      } else {
+        data = await sql`
+          SELECT d.*, COALESCE(u.name, u.username, d.nama_pic) AS user_name
+          FROM daily_caring_reports d
+          LEFT JOIN users u ON u.id = d.user_id
+          ORDER BY d.tgl_report DESC, d.id DESC
+          LIMIT 300
+        `;
+      }
+
+      return NextResponse.json({ data, interns }, { status: 200 });
+    }
+
+    // Mode normal anak magang / AM
+    if (!userId) {
+      return NextResponse.json({ message: 'User ID diperlukan' }, { status: 400 });
+    }
+
+    const data = await sql`
+      SELECT *
+      FROM daily_caring_reports
+      WHERE user_id = ${Number(userId)}
+      ORDER BY tgl_report DESC
+      LIMIT 50
+    `;
     return NextResponse.json({ data }, { status: 200 });
   } catch (error) {
     return NextResponse.json({ message: error.message }, { status: 500 });
@@ -22,12 +66,12 @@ export async function POST(request) {
     if (!userId) return NextResponse.json({ message: 'User ID tidak valid' }, { status: 400 });
 
     const d = body.data;
-    
+
     const inserted = await sql`
       INSERT INTO daily_caring_reports (
-        user_id, nama_pic, tgl_report, total_konfirmasi, hasil_caring_ulang, 
-        not_contacted, contacted, reject, tagihan_melonjak, kendala_keuangan, 
-        sudah_minta_cabut, tidak_merasa_pasang, janji_bayar, tidak_ada_cp, 
+        user_id, nama_pic, tgl_report, total_konfirmasi, hasil_caring_ulang,
+        not_contacted, contacted, reject, tagihan_melonjak, kendala_keuangan,
+        sudah_minta_cabut, tidak_merasa_pasang, janji_bayar, tidak_ada_cp,
         sudah_bayar, caring_by_wa
       ) VALUES (
         ${userId}, ${d.nama_pic}, ${d.tgl_report}, ${d.total_konfirmasi}, ${d.hasil_caring_ulang},
