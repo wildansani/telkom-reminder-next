@@ -121,9 +121,6 @@ export default function MainDashboardMenu() {
 
   const isMentor = String(user?.role || '').toLowerCase() === 'mentor';
   const displayName = user.nama_lengkap || user.name || user.username || (isMentor ? 'Mentor EBS' : 'Anak Magang');
-  const visibleModules = isMentor
-    ? MODULES.filter((m) => m.href === '/dashboard/caring')
-    : MODULES;
   const todayFormatted = new Date().toLocaleDateString('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -264,12 +261,12 @@ export default function MainDashboardMenu() {
               </h2>
             </div>
             <span className="text-[11px] font-mono text-rose-100/75">
-              {visibleModules.length} Applications
+              {MODULES.length} Applications
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {visibleModules.map((mod) => (
+            {MODULES.map((mod) => (
               <Link
                 key={mod.href}
                 href={mod.href}
@@ -304,7 +301,7 @@ export default function MainDashboardMenu() {
           aria-label="Dock Modul"
           className="pointer-events-auto max-w-fit mx-auto rounded-2xl bg-black/35 backdrop-blur-2xl border border-white/25 px-2.5 py-2 shadow-[0_18px_45px_rgba(0,0,0,0.55)] flex items-center gap-1 sm:gap-1.5 overflow-x-auto"
         >
-          {visibleModules.map((mod) => (
+          {MODULES.map((mod) => (
             <Link
               key={mod.href}
               href={mod.href}
@@ -318,4 +315,5 @@ export default function MainDashboardMenu() {
     </div>
   );
 }
+
 
