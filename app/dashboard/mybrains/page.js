@@ -189,7 +189,7 @@ export default function MyBrainsSaldoPage() {
     }
     const parsed = JSON.parse(saved);
     setUser(parsed);
-    loadRows(parsed, 'all');
+    loadRows(parsed, null, null, null, 'all');
   }, [router]);
 
   const loadRows = async (userObj, targetTgl = null, targetSesi = null, targetJudul = null, targetIntern = selectedInternId) => {
@@ -330,7 +330,7 @@ export default function MyBrainsSaldoPage() {
       );
       if (res.ok) {
         setStatusMsg('🗑️ Snapshot terpilih dihapus.');
-        await loadRows(user, selectedInternId);
+        await loadRows(user, null, null, null, selectedInternId);
       }
     } catch (err) {
       alert('❌ Gagal menghapus: ' + err.message);
@@ -491,7 +491,7 @@ export default function MyBrainsSaldoPage() {
               onChange={(e) => {
                 const val = e.target.value;
                 setSelectedInternId(val);
-                loadRows(user, val);
+                loadRows(user, null, null, null, val);
               }}
               className="bg-black/45 border border-white/25 rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none"
             >
@@ -1050,6 +1050,7 @@ export default function MyBrainsSaldoPage() {
     </div>
   );
 }
+
 
 
 

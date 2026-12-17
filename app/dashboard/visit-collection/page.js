@@ -289,7 +289,7 @@ export default function VisitCollectionPage() {
     }
     const parsed = JSON.parse(saved);
     setUser(parsed);
-    loadRows(parsed, 'all');
+    loadRows(parsed, null, null, 'all');
   }, [router]);
 
   const loadRows = async (userObj, targetTgl = null, targetSesi = null, targetIntern = selectedInternId) => {
@@ -608,7 +608,7 @@ export default function VisitCollectionPage() {
               onChange={(e) => {
                 const val = e.target.value;
                 setSelectedInternId(val);
-                loadRows(user, val);
+                loadRows(user, null, null, val);
               }}
               className="bg-black/45 border border-white/25 rounded-xl px-3 py-1.5 text-xs font-bold text-white outline-none"
             >
@@ -1148,6 +1148,7 @@ function FragmentGroup({ datel, stats, rows }) {
     </>
   );
 }
+
 
 
 
