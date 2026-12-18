@@ -1,4 +1,5 @@
-﻿'use client';
+'use client';
+import InfoTooltip from '@/components/InfoTooltip';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -602,7 +603,7 @@ export default function MyBrainsSaldoPage() {
               </div>
               <div className="mt-2.5 space-y-1.5 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-rose-100/80">Selisih Saldo:</span>
+                  <span className="text-rose-100/80">Selisih Saldo<InfoTooltip text='Sore dikurangi Pagi. Negatif berarti saldo menyusut (umumnya karena pembayaran, koreksi, atau rekonsiliasi).' />:</span>
                   <span className="font-mono font-black text-amber-300">
                     {soreSaldo - pagiSaldo > 0
                       ? `+${formatRupiah(soreSaldo - pagiSaldo)}`
@@ -610,7 +611,7 @@ export default function MyBrainsSaldoPage() {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-rose-100/80">Selisih Cash Coll:</span>
+                  <span className="text-rose-100/80">Selisih Cash Coll<InfoTooltip text='Sore dikurangi Pagi. Positif berarti kas masuk bertambah; cek bila berlawanan persis dengan selisih saldo.' />:</span>
                   <span className="font-mono font-black text-emerald-300">
                     {soreCash - pagiCash > 0
                       ? `+${formatRupiah(soreCash - pagiCash)}`
