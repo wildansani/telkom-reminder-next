@@ -201,10 +201,10 @@ export default function MainDashboardMenu() {
               </div>
 
               <div className="hidden md:flex items-center gap-2 text-xs">
-                <span className="font-black tracking-tight text-white">Finder • EBS Workspace</span>
+                <span className="font-black tracking-tight text-white">Finder ï¿½ EBS Workspace</span>
                 <span className="text-white/35">/</span>
                 <span className="text-rose-100/80 font-medium">
-                  Enterprise &amp; Business Service • Collection
+                  Enterprise &amp; Business Service ï¿½ Collection
                 </span>
               </div>
             </div>
@@ -213,7 +213,7 @@ export default function MainDashboardMenu() {
               <div className="hidden sm:flex flex-col text-right leading-tight">
                 <span className="text-xs font-extrabold text-white">{displayName}</span>
                 <span className="text-[10px] font-semibold text-rose-100/75">
-                  {isMentor ? 'Mentor • Monitoring Caring' : 'Anak Magang • Collection EBS'}
+                  {isMentor ? 'Mentor ï¿½ Monitoring Caring' : 'Anak Magang ï¿½ Collection EBS'}
                 </span>
               </div>
               <button
